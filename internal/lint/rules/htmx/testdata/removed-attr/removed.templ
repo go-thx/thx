@@ -1,0 +1,16 @@
+package fixture
+
+templ Removed() {
+	// want "htmx/removed-attr"
+	<div hx-vars="a:1"></div>
+	// want "htmx/removed-attr"
+	<div data-hx-ext="sse"></div>
+	// want "htmx/removed-attr"
+	<div hx-disabled-elt="this"></div>
+	// want "htmx/removed-attr"
+	<div sse-swap="message"></div>
+	// want "htmx/removed-attr" "htmx/removed-attr"
+	<div ws-connect="/ws" ws-send></div>
+	<div hx-disable hx-ignore hx-history-elt></div>
+	<div hx-sse:connect="/events"></div>
+}

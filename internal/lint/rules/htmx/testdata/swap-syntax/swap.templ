@@ -1,0 +1,31 @@
+package fixture
+
+templ Swaps(dynamic string) {
+	<div hx-swap="innerHTML"></div>
+	<div hx-swap="outerHTML swap:100ms settle:1s transition:true"></div>
+	<div hx-swap="beforeend scroll:bottom scrollTarget:#list"></div>
+	<div hx-swap="swap:1s"></div>
+	<div hx-swap="outerHTML swap: 100ms settle :1s"></div>
+	<div hx-swap="innerHTML ignoreTitle"></div>
+	<div hx-swap="innerHTML show:top showTarget:'#a b'"></div>
+	<div hx-swap='{"style":"innerHTML"}'></div>
+	<div hx-swap={ dynamic }></div>
+	<div hx-swap:inherited="append"></div>
+	// want "htmx/swap-syntax"
+	<div hx-swap="innerhtml"></div>
+	// want "htmx/swap-syntax"
+	<div hx-swap="innerHTML focus-scroll:true"></div>
+	// want "htmx/swap-syntax"
+	<div hx-swap="innerHTML scroll:#list:bottom"></div>
+	// want "htmx/swap-syntax"
+	<div hx-swap="innerHTML swap:fast"></div>
+	// want "htmx/swap-syntax" "htmx/swap-syntax"
+	<div hx-swap="morph settle:never"></div>
+	// want "htmx/swap-syntax"
+	<div hx-swap="innerHTML scroll"></div>
+	<div id="a" hx-swap-oob="true"></div>
+	<div hx-swap-oob="beforeend:#list"></div>
+	<div hx-swap-oob="innerHTML target:#list"></div>
+	// want "htmx/swap-syntax"
+	<div hx-swap-oob="beforeEnd:#list"></div>
+}

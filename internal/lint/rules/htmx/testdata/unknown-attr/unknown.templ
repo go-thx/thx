@@ -1,0 +1,22 @@
+package fixture
+
+templ Attributes(isActive bool) {
+	<div hx-get="/a" hx-target="#x" hx-swap="innerHTML"></div>
+	// want "htmx/unknown-attr"
+	<div hx-tagret="#x"></div>
+	<div data-hx-get="/a" data-hx-target="#x"></div>
+	// want "htmx/unknown-attr"
+	<div data-hx-tagret="#x"></div>
+	<div hx-confirm:inherited="sure?" hx-include:inherited:append=".extra" hx-vals:append="a:1"></div>
+	<button type="button" hx-on:click="alert(1)" hx-on::after:request="done()" hx-on="click -> go()"></button>
+	// want "htmx/unknown-attr"
+	<button type="button" hx-on-click="alert(1)"></button>
+	<div hx-status:404="swap:none" hx-status:5xx="target:#error" hx-status:40x="swap:none"></div>
+	// want "htmx/unknown-attr"
+	<div hx-status:abc="swap:none"></div>
+	<div hx-sse:connect="/events" hx-ws:connect="/ws" hx-preload></div>
+	// want "htmx/unknown-attr"
+	<div if isActive { hx-tagret="#x" }></div>
+	<div hx-vars="a:1"></div>
+	<div class="plain" data-foo="x"></div>
+}

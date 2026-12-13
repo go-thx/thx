@@ -1,0 +1,9 @@
+package fixture
+
+templ Buttons(attrs templ.Attributes) {
+	// want "a11y/button-type"
+	<button>Submit</button>
+	<button type="button">OK</button>
+	<button type="submit">Send</button>
+	<button { attrs... }>Spread</button>
+}

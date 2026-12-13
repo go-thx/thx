@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"net/http"
 )
 
@@ -15,6 +16,9 @@ const (
 	csrfCookieName = "__csrf"
 	csrfFieldName  = "_csrf"
 	csrfHeaderName = "X-CSRF-Token"
+
+	// maxFormMemory matches the limit thx uses when decoding multipart forms.
+	maxFormMemory = 32 << 20
 )
 
 // CSRF protects against cross-site request forgery. It generates a per-session
@@ -31,17 +35,20 @@ func CSRF(key []byte) func(http.Handler) http.Handler {
 			r = r.WithContext(ctx)
 
 			if requiresValidation(r.Method) {
-				submitted := r.Header.Get(csrfHeaderName)
-				if submitted == "" {
-					if err := r.ParseForm(); err == nil {
-						submitted = r.FormValue(csrfFieldName)
-					}
+				err := parseBody(r)
+				defer removeUploads(r)
+
+				if err != nil {
+					http.Error(w, "malformed request body", http.StatusBadRequest)
+					return
 				}
 
-				if !hmac.Equal([]byte(submitted), []byte(token)) {
+				if !hmac.Equal([]byte(submittedToken(r)), []byte(token)) {
 					http.Error(w, "CSRF token mismatch", http.StatusForbidden)
 					return
 				}
+
+				removeTokenField(r)
 			}
 
 			next.ServeHTTP(w, r)
@@ -66,6 +73,55 @@ func CSRFFieldName() string {
 // CSRFHeaderName returns the expected header name for the CSRF token.
 func CSRFHeaderName() string {
 	return csrfHeaderName
+}
+
+// parseBody parses URL-encoded and multipart bodies alike. Bodies of other
+// content types, such as JSON, are left to the handler.
+func parseBody(r *http.Request) error {
+	// ParseMultipartForm reports ErrNotMultipart in place of a URL-encoded
+	// parse error, so that one is checked first.
+	if err := r.ParseForm(); err != nil {
+		return err
+	}
+
+	err := r.ParseMultipartForm(maxFormMemory)
+	if errors.Is(err, http.ErrNotMultipart) {
+		return nil
+	}
+
+	return err
+}
+
+// removeUploads deletes the temp files of a parsed multipart body. The parse
+// result lives on this middleware's copy of the request, which net/http does
+// not clean up, and no route does when the request is rejected or unrouted.
+func removeUploads(r *http.Request) {
+	if r.MultipartForm == nil {
+		return
+	}
+
+	_ = r.MultipartForm.RemoveAll()
+}
+
+// submittedToken reads the token from the header, or else from the body's
+// form field.
+func submittedToken(r *http.Request) string {
+	if token := r.Header.Get(csrfHeaderName); token != "" {
+		return token
+	}
+
+	return r.PostForm.Get(csrfFieldName)
+}
+
+// removeTokenField drops the validated token field, so handlers whose input
+// type does not declare it still decode: thx rejects unknown form keys.
+func removeTokenField(r *http.Request) {
+	r.PostForm.Del(csrfFieldName)
+	r.Form.Del(csrfFieldName)
+
+	if r.MultipartForm != nil {
+		delete(r.MultipartForm.Value, csrfFieldName)
+	}
 }
 
 func getOrCreateSecret(w http.ResponseWriter, r *http.Request) string {

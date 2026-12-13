@@ -118,6 +118,9 @@ func writeRouteFunc(buf *bytes.Buffer, receiver string, r RouteEntry) {
 	params := buildPathParams(r.PathParams)
 	pathExpr := buildPathExpr(receiver, r.Path, r.PathParams)
 
+	writeKeyDirectives(buf, QueryDirective, r.Query)
+	writeKeyDirectives(buf, FormDirective, r.Form)
+
 	if receiver == "" {
 		fmt.Fprintf(buf, "func %s(%s) Route {\n", methodName, params)
 	} else {
@@ -125,6 +128,24 @@ func writeRouteFunc(buf *bytes.Buffer, receiver string, r RouteEntry) {
 	}
 	fmt.Fprintf(buf, "\treturn Route{path: %s, method: %q}\n", pathExpr, r.Method)
 	buf.WriteString("}\n\n")
+}
+
+// writeKeyDirectives records the keys a route decodes for `thx lint`, as
+// comments so they cost nothing at runtime. A bare directive marks a struct
+// that accepts no keys.
+func writeKeyDirectives(buf *bytes.Buffer, directive string, schema *KeySchema) {
+	if schema == nil {
+		return
+	}
+
+	if len(schema.Patterns) == 0 {
+		buf.WriteString(directive + "\n")
+		return
+	}
+
+	for _, pattern := range schema.Patterns {
+		fmt.Fprintf(buf, "%s %s\n", directive, pattern)
+	}
 }
 
 // writeGroup writes a route group type, constructor, and its child routes.

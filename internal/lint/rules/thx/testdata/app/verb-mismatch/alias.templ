@@ -1,0 +1,9 @@
+package fixture
+
+import r "fixture.test/gen/routes"
+
+templ Aliased() {
+	// want "thx/verb-mismatch"
+	<form hx-post={ r.Public().GetLogin().Path() }></form>
+	<form hx-post={ routes.Public().GetLogin().Path() }></form>
+}

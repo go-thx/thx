@@ -1,0 +1,33 @@
+package fixture
+
+templ Inputs(kind string) {
+	// want "html/duplicate-attr"
+	<input type="text" type="email"/>
+	// want "html/duplicate-attr"
+	<input type="text" TYPE={ kind }/>
+	<input type="text" name="email"/>
+	<div class="a" { templ.Attributes{"class": "b"}... }></div>
+}
+
+templ Conditional(isActive bool) {
+	<div if isActive { class="active" } else { class="idle" }></div>
+	<div if isActive { class="active" } else { id="idle" } title="main"></div>
+	// want "html/duplicate-attr"
+	<div if isActive { class="active" } else { id="idle" } id="main"></div>
+	// want "html/duplicate-attr"
+	<div class="base" if isActive { class="active" }></div>
+	// want "html/duplicate-attr"
+	<div if isActive { class="active" } class="base"></div>
+	// want "html/duplicate-attr"
+	<div if isActive { class="a" class="b" }></div>
+	// want "html/duplicate-attr"
+	<div id="main" if isActive { if isActive { id="nested" } }></div>
+}
+
+templ ScriptAndStyle() {
+	// want "html/duplicate-attr"
+	<script type="module" type="text/javascript"></script>
+	// want "html/duplicate-attr"
+	<style media="screen" media="print"></style>
+	<script type="module" defer></script>
+}

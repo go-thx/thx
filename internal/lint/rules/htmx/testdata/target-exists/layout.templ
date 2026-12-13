@@ -1,0 +1,10 @@
+package fixture
+
+templ Layout(isWide bool, dynamicID string) {
+	<main id="content">
+		<div id="results"></div>
+		<span id="spinner"></span>
+		<div if isWide { id="wide-panel" }></div>
+		<div id={ dynamicID }></div>
+	</main>
+}

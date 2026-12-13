@@ -16,6 +16,14 @@ tasks:
     desc: "Run the test suite with race detection."
     cmds:
       - go test -trimpath -buildvcs=false -failfast -count=1 -race ./...
+      - task: test-lint-templ
+
+  test-lint-templ:
+    desc: "Lint the reference app templates with thx lint."
+    cmds:
+      - >
+        cd internal/test
+        && go tool thx lint ./web/...
 
   run:
     silent: true
