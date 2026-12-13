@@ -258,6 +258,29 @@ Groups are named after their `WithPath` prefix (`/public` → `Public()`), route
 
 The generated `gen.go` also records which keys each route's query and form decoders accept, as `//thx:query` and `//thx:form` comments. They cost nothing at runtime; `thx lint` reads them.
 
+## Describing routes
+
+`thx describe routes` prints the same route tree `generate routes` works from, without writing anything, which is useful to check what the extractor sees:
+
+```bash
+go tool thx describe routes                           # ./...
+go tool thx describe routes --json ./web/...
+```
+
+```
+METHOD  PATH                 NAME       QUERY  FORM
+GET     /                    GetIndex   -      -
+GET     /public/login        GetLogin   path   -
+POST    /public/login        PostLogin  -      email,password,path
+GET     /private/users/{id}  GetUser    tab    -
+SSE     /private/events      Events     -      -
+WS      /private/ws          Ws         -      -
+
+assets Assets → /assets (4 files)
+```
+
+`QUERY` and `FORM` list the keys the route's decoders accept. `--json` adds each route's group and path parameters. Extraction starts at every top-level `Routes()` method — one not called by another `Routes()` method — and follows the calls from there. Handlers registered directly on `Router.Mux` are invisible to both commands.
+
 ## Linting templates
 
 `thx lint` checks `.templ` files for mistakes neither the Go compiler nor templ can see: htmx 4 attribute and syntax errors, and requests that do not fit the routes your app actually registers.
