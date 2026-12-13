@@ -66,6 +66,42 @@ func TestCSRFRejectsWrongToken(t *testing.T) {
 	}
 }
 
+// TestCSRFRejectsMalformedBody sends the token in the header, so only the
+// body parse can stop a malformed body before the handler decodes it.
+func TestCSRFRejectsMalformedBody(t *testing.T) {
+	handler := CSRF(testCSRFKey)(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusOK)
+	}))
+
+	token := computeToken(testCSRFKey, testCSRFSecret)
+
+	tests := []struct {
+		name        string
+		contentType string
+		body        string
+		wantStatus  int
+	}{
+		{name: "malformed form body", contentType: "application/x-www-form-urlencoded", body: "email=%zz", wantStatus: http.StatusBadRequest},
+		{name: "json body", contentType: "application/json", body: `{"email":"a@example.com"}`, wantStatus: http.StatusOK},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(test.body))
+			request.Header.Set("Content-Type", test.contentType)
+			request.Header.Set(csrfHeaderName, token)
+			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: testCSRFSecret})
+
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+
+			if recorder.Code != test.wantStatus {
+				t.Errorf("got %d, want %d", recorder.Code, test.wantStatus)
+			}
+		})
+	}
+}
+
 func urlencodedRequest(fieldToken, headerToken string) *http.Request {
 	form := url.Values{"email": {"a@example.com"}, csrfFieldName: {fieldToken}}
 

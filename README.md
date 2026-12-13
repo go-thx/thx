@@ -279,7 +279,7 @@ Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-pr
 | `htmx/extension-not-loaded` | warning | an extension attribute (`hx-sse*`, `hx-ws*`, `hx-preload`) in a module whose templates never load that extension's script |
 | `htmx/target-exists` | warning | `hx-target`, `hx-indicator`, `hx-include` or `hx-disable` set to an `#id` that no template of the module declares |
 | `thx/verb-mismatch` | error | a request whose method the route does not serve: `hx-post` at a GET route, `<a href>` at a POST route, `hx-sse:connect` at a non-SSE route |
-| `thx/form-unknown-field` | error | a form field the route's input struct does not declare; the decoder would answer `400` |
+| `thx/form-unknown-field` | error / warning | a form field the route does not declare: in the input struct for POST/PUT/PATCH (the decoder would answer `400`), or in the query struct for GET and DELETE (the handler never sees it) |
 | `thx/query-unknown-param` | warning | `.Query("key", …)` with a key the route's query struct ignores |
 | `thx/literal-route` | warning | a hard-coded URL that matches a generated route |
 | `thx/unknown-route` | warning | a local URL that matches no route and no asset |
@@ -291,7 +291,7 @@ Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-pr
 
 The `thx/*` rules apply to templates that import the generated routes package; they find it through `go.mod`, without configuration. `data-hx-*` is treated like `hx-*` everywhere. Loaded htmx extensions are detected from the module's `<script>` tags; if a bundler loads them instead, name them with `-ext sse,ws`.
 
-All checks are static: dynamic values, spread attributes and fields rendered by another component are skipped rather than guessed, so a rule stays silent when it cannot be sure. To silence a finding deliberately, put a Go comment naming the rule on the line above:
+All checks are static: dynamic values, spread attributes and fields rendered by another component are skipped rather than guessed, so a rule stays silent when it cannot be sure. To silence a finding deliberately, put a Go comment naming the rule on the line above the element. It covers the element's opening tag, including attributes on later lines, but not its children:
 
 ```templ
 // thx-lint:ignore a11y/img-alt
@@ -682,7 +682,7 @@ thx does not include CSRF token middleware. For a typical thx application, brows
 
 Together, these cover the standard CSRF attack surface without tokens. If your application has unusual requirements (complex subdomain trust models, very old browser support), use a dedicated CSRF middleware like `gorilla/csrf` or `justinas/nosurf` via `thx.WithMiddleware`.
 
-Token middleware usually reads the token from a form field, and thx's form decoder rejects keys your `I` struct does not declare, so that field turns every submission into a `400`. Send the token in a header instead (`hx-headers` on `<body>` covers every HTMX request), or remove the field from `r.PostForm` once the middleware has checked it, as the reference app's CSRF middleware in `internal/test/web/mw` does.
+Token middleware usually reads the token from a form field, and thx's form decoder rejects keys your `I` struct does not declare, so that field turns every submission into a `400`. Send the token in a header instead (`hx-headers:inherited` on `<body>` covers every HTMX request; htmx 4 does not inherit a plain `hx-headers`), or remove the field from `r.PostForm` once the middleware has checked it, as the reference app's CSRF middleware in `internal/test/web/mw` does.
 
 ### Request ID
 

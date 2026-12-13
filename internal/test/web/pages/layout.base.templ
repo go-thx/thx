@@ -18,7 +18,7 @@ templ baseLayout(content templ.Component) {
 			<script src={ routes.Assets().HxSseMinJs() } nonce={ mw.GetNonce(ctx) }></script>
 			<meta name="csrf-token" content={ mw.GetCSRFToken(ctx) }/>
 		</head>
-		<body hx-headers={ csrfHeader(ctx) }>
+		<body hx-headers:inherited={ csrfHeader(ctx) }>
 			@content
 		</body>
 	</html>

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"net/http"
 )
 
@@ -34,7 +35,13 @@ func CSRF(key []byte) func(http.Handler) http.Handler {
 			r = r.WithContext(ctx)
 
 			if requiresValidation(r.Method) {
-				parseBody(r)
+				err := parseBody(r)
+				defer removeUploads(r)
+
+				if err != nil {
+					http.Error(w, "malformed request body", http.StatusBadRequest)
+					return
+				}
 
 				if !hmac.Equal([]byte(submittedToken(r)), []byte(token)) {
 					http.Error(w, "CSRF token mismatch", http.StatusForbidden)
@@ -68,10 +75,32 @@ func CSRFHeaderName() string {
 	return csrfHeaderName
 }
 
-// parseBody parses URL-encoded and multipart bodies alike. A body that fails
-// to parse carries no token field, so the request is rejected.
-func parseBody(r *http.Request) {
-	_ = r.ParseMultipartForm(maxFormMemory)
+// parseBody parses URL-encoded and multipart bodies alike. Bodies of other
+// content types, such as JSON, are left to the handler.
+func parseBody(r *http.Request) error {
+	// ParseMultipartForm reports ErrNotMultipart in place of a URL-encoded
+	// parse error, so that one is checked first.
+	if err := r.ParseForm(); err != nil {
+		return err
+	}
+
+	err := r.ParseMultipartForm(maxFormMemory)
+	if errors.Is(err, http.ErrNotMultipart) {
+		return nil
+	}
+
+	return err
+}
+
+// removeUploads deletes the temp files of a parsed multipart body. The parse
+// result lives on this middleware's copy of the request, which net/http does
+// not clean up, and no route does when the request is rejected or unrouted.
+func removeUploads(r *http.Request) {
+	if r.MultipartForm == nil {
+		return
+	}
+
+	_ = r.MultipartForm.RemoveAll()
 }
 
 // submittedToken reads the token from the header, or else from the body's

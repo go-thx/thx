@@ -12,6 +12,7 @@ const (
 	templExtension   = ".templ"
 	recursiveSuffix  = "/..."
 	recursivePattern = "..."
+	goModFile        = "go.mod"
 )
 
 // skippedDirNames are never descended into by a recursive pattern, mirroring
@@ -41,9 +42,22 @@ func CollectFiles(patterns []string) ([]string, error) {
 	return collector.files, nil
 }
 
+// collectModuleFiles lists the .templ files of the module rooted at root,
+// stopping at nested modules like the go tool's ./... does.
+func collectModuleFiles(root string) ([]string, error) {
+	collector := fileCollector{seen: make(map[string]bool), stopsAtModules: true}
+	if err := collector.addTree(root); err != nil {
+		return nil, err
+	}
+
+	return collector.files, nil
+}
+
 type fileCollector struct {
 	seen  map[string]bool
 	files []string
+	// stopsAtModules leaves out directories that hold their own go.mod.
+	stopsAtModules bool
 }
 
 func (c *fileCollector) addPattern(pattern string) error {
@@ -99,7 +113,7 @@ func (c *fileCollector) addTree(root string) error {
 			return err
 		}
 
-		if entry.IsDir() && path != root && isSkippedDir(entry.Name()) {
+		if entry.IsDir() && path != root && c.skipsDir(path, entry.Name()) {
 			return filepath.SkipDir
 		}
 
@@ -114,6 +128,20 @@ func (c *fileCollector) addTree(root string) error {
 	}
 
 	return nil
+}
+
+func (c *fileCollector) skipsDir(path, name string) bool {
+	if isSkippedDir(name) {
+		return true
+	}
+
+	return c.stopsAtModules && isModuleRoot(path)
+}
+
+func isModuleRoot(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, goModFile))
+
+	return err == nil
 }
 
 // add records path once, however it was spelled: "./a.templ" from an explicit

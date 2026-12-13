@@ -147,15 +147,15 @@ jobs:
         working-directory: internal/test
         run: mise install
 
-      - name: Lint Templates
-        working-directory: internal/test
-        run: go tool thx lint ./web/...
-
       - name: Generate
         working-directory: internal/test
         run: |
           go tool thx generate routes -o gen/routes ./web/...
           go tool templ generate
+
+      - name: Lint Templates
+        working-directory: internal/test
+        run: go tool thx lint ./web/...
 
       - name: Build
         working-directory: internal/test

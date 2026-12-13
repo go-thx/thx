@@ -83,12 +83,35 @@ func htmxTarget(attribute lint.StaticAttribute, siblings []lint.StaticAttribute)
 		return requestTarget{attribute: attribute, label: base, allowedMethods: methods}, true
 	}
 
-	if base == "hx-action" {
-		method := staticValue(siblings, "hx-method", methodGet)
-		return requestTarget{attribute: attribute, label: base, allowedMethods: methodsFor(method)}, true
+	if base != "hx-action" {
+		return requestTarget{}, false
 	}
 
-	return requestTarget{}, false
+	method, isKnown := actionMethod(siblings)
+	if !isKnown {
+		return requestTarget{}, false
+	}
+
+	return requestTarget{attribute: attribute, label: base, allowedMethods: methodsFor(method)}, true
+}
+
+// actionMethod resolves the method hx-action sends with, like htmx:
+// hx-method, then the element's method attribute, then GET. A dynamic method
+// is unknown.
+func actionMethod(siblings []lint.StaticAttribute) (string, bool) {
+	for _, attribute := range siblings {
+		if base, isHtmx := htmx.BaseName(attribute); isHtmx && base == "hx-method" {
+			return normalizeMethod(attribute.Value), attribute.HasStaticValue
+		}
+	}
+
+	for _, attribute := range siblings {
+		if attribute.Name == "method" {
+			return normalizeMethod(attribute.Value), attribute.HasStaticValue
+		}
+	}
+
+	return methodGet, true
 }
 
 func elementTarget(elementName string, attribute lint.StaticAttribute, siblings []lint.StaticAttribute) (requestTarget, bool) {
@@ -141,11 +164,15 @@ func methodsFor(method string) []string {
 func staticValue(attributes []lint.StaticAttribute, name, fallback string) string {
 	for _, attribute := range attributes {
 		if attribute.Name == name && attribute.HasStaticValue {
-			return strings.ToUpper(strings.TrimSpace(attribute.Value))
+			return normalizeMethod(attribute.Value)
 		}
 	}
 
 	return fallback
+}
+
+func normalizeMethod(method string) string {
+	return strings.ToUpper(strings.TrimSpace(method))
 }
 
 // localPath reports whether a static URL is an absolute path on this site,

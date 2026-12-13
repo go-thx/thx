@@ -136,7 +136,7 @@ func (e *Engine) projectFor(path string) *Project {
 // moduleTemplates parses every templ file of a module. Files that fail to
 // parse are left out; linting them reports the failure.
 func (e *Engine) moduleTemplates(root string) []*parser.TemplateFile {
-	paths, err := CollectFiles([]string{filepath.Join(root, recursivePattern)})
+	paths, err := collectModuleFiles(root)
 	if err != nil {
 		e.notices = append(e.notices, fmt.Errorf("index templates of module %s: %w", root, err))
 		return nil

@@ -63,6 +63,29 @@ func TestCollectFiles(t *testing.T) {
 	}
 }
 
+func TestCollectModuleFilesStopsAtNestedModules(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root,
+		"go.mod",
+		"layout.templ",
+		"pages/page.templ",
+		"tools/go.mod",
+		"tools/tool.templ",
+		"testdata/fixture.templ",
+	)
+
+	files, err := collectModuleFiles(root)
+	if err != nil {
+		t.Fatalf("collect module files: %v", err)
+	}
+
+	got := relativeSorted(t, root, files)
+	want := []string{"layout.templ", "pages/page.templ"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 func TestCollectFilesDeduplicatesSpellings(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, "top.templ", "pages/page.templ")

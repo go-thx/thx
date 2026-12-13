@@ -47,11 +47,21 @@ templ Delete(id string) {
 	</form>
 }
 
-templ Unchecked() {
+templ Query(id string) {
 	<form action="/public/login" method="get">
+		// want "thx/form-unknown-field"
 		<input name="anything"/>
 	</form>
-	<form hx-get={ routes.Public().GetLogin().Path() }>
+	<form hx-get={ routes.Private().GetUser(id).Path() }>
+		<input name="tab"/>
+		<input name="filters.status"/>
+		// want "thx/form-unknown-field"
+		<input name="tabs"/>
+	</form>
+}
+
+templ Unchecked() {
+	<form hx-get={ routes.Private().Events().Path() }>
 		<input name="anything"/>
 	</form>
 	<form hx-post={ "/unknown" }>

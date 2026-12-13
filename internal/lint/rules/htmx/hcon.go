@@ -25,10 +25,15 @@ func splitModifiers(modifiers string) []string {
 	var current strings.Builder
 	scanner := hconScanner{}
 
-	for _, character := range modifiers {
-		isSeparator := character == ' ' || character == '\t' || character == '\n' || character == listSeparator
+	characters := []rune(modifiers)
+
+	for index, character := range characters {
+		isSeparator := isWhitespace(character) || character == listSeparator
 		if scanner.isAtTopLevel() && isSeparator {
-			tokens = appendToken(tokens, &current)
+			if !isInsidePair(character, current.String(), characters[index+1:]) {
+				tokens = appendToken(tokens, &current)
+			}
+
 			continue
 		}
 
@@ -37,6 +42,26 @@ func splitModifiers(modifiers string) []string {
 	}
 
 	return appendToken(tokens, &current)
+}
+
+// isInsidePair reports whether a separator sits around the colon of a
+// "key : value" pair, which HCON allows, so it must not split the pair.
+func isInsidePair(character rune, scanned string, rest []rune) bool {
+	if character == listSeparator || scanned == "" {
+		return false
+	}
+
+	if strings.HasSuffix(scanned, string(modifierSeparator)) {
+		return true
+	}
+
+	next := strings.TrimLeftFunc(string(rest), isWhitespace)
+
+	return strings.HasPrefix(next, string(modifierSeparator))
+}
+
+func isWhitespace(character rune) bool {
+	return character == ' ' || character == '\t' || character == '\n'
 }
 
 // splitTopLevel splits a list at commas outside quotes, brackets and <…/>

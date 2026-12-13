@@ -57,6 +57,8 @@ internal/lint/               engine, diagnostic, walker, reporters, file
                              patterns, rule selection, element helpers
                              (AttrName, HasAttr, HasSpread) shared by all rules
 internal/lint/linttest/      fixture harness for rule tests
+internal/lint/gomod/         finds a file's Go module, shared by routes and
+                             project lookups
 internal/lint/routetable/    parses generated routes packages, matches URLs,
                              resolves templ expressions to routes
 internal/lint/rules/         registry: rules.All()
@@ -96,20 +98,17 @@ func (p *Pass) Report(diagnostic Diagnostic)
 message, severity and range. Everything a rule may need about the file hangs
 off `Pass.File`, so new inputs do not change the `Check` signature.
 
-Rules that need to see a whole element subtree (forms) get a second hook rather
-than tracking state across `Check` calls:
+Neither a second per-file hook nor a separate first pass turned out to be
+needed (✅):
 
-```go
-type FileRule interface {
-	Name() string
-	CheckFile(pass *Pass)
-}
-```
-
-Rules that need facts from *all* linted files (`htmx/target-exists`) read them
-from an index built in a first pass over every file, before any rule runs. The
-index stays cheap and syntactic: e.g. the set of static `id` values. Both hooks
-are added with the first rule that needs them, not before.
+- Rules that see a whole subtree (`form-unknown-field`) start at the subtree's
+  root node and walk its children themselves.
+- Facts from other files (`htmx/target-exists`) come from `Pass.File.Project`:
+  every templ file of the linted file's Go module, found through `go.mod` and
+  not limited to the patterns passed to `thx lint`, so linting one partial
+  still sees the layout's ids. The project is gathered lazily on the first
+  question and cached per module; parsed templates are shared with linting.
+  Nested modules below the root are included, which can only hide findings.
 
 ### Layer 2 — semantic
 
@@ -216,11 +215,12 @@ Messages name the attribute as written (`data-hx-tagret`, not the normalized
 
 | Rule | Sev | Checks |
 |---|---|---|
-| `htmx/unknown-attr` ✅ | error | `hx-*` name not in the htmx v4 core set or an enabled extension's set. Suggests the closest known name; malformed `hx-on…` and `hx-status:<code>` names get a syntax hint instead. |
+| `htmx/unknown-attr` ✅ | error | `hx-*` name not in the htmx v4 core set or a shipped extension's set. Suggests the closest known name; malformed `hx-on…` and `hx-status:<code>` names get a syntax hint instead. |
 | `htmx/removed-attr` ✅ | error / warning | Attribute that existed in htmx 2 but is gone in v4, with a migration hint. Severity per entry, see below. |
 | `htmx/swap-syntax` ✅ | error | `hx-swap` and `hx-swap-oob`: style and modifiers. |
-| `htmx/trigger-syntax` | warning | `hx-trigger` grammar: events, `every <t>`, modifiers, `[filter]`. |
-| `htmx/target-exists` | warning | `hx-target="#id"` with no element `id="id"` in *any* linted file. Ignores `this`, `closest`, `find`, `next`, `previous`, `body` and dynamic values. Project-wide rather than per file, because thx partials routinely target elements in layouts; the remaining hits are ids that exist nowhere statically. |
+| `htmx/trigger-syntax` ✅ | error | `hx-trigger` grammar: events, `every <t>`, modifiers, `[filter]`. Error like `swap-syntax`: unknown modifiers are silently ignored, so the trigger never behaves as written. |
+| `htmx/extension-not-loaded` ✅ | warning | Extension attribute (`hx-sse*`, `hx-ws*`, `hx-preload`) while no `<script src>` of the module loads that extension. Silent when no script loads htmx core (bundled setups); `-ext` overrides detection. |
+| `htmx/target-exists` ✅ | warning | `hx-target`, `hx-indicator`, `hx-include` or `hx-disable` set to a plain `#id` with no static `id="id"` in any templ file of the module. Ignores `this`, `closest`, `find`, `next`, `previous`, `body` and dynamic values. Project-wide rather than per file, because thx partials routinely target elements in layouts; the remaining hits are ids that exist nowhere statically. |
 
 Every rule matching attribute names treats `data-hx-*` as `hx-*`: htmx 4
 checks both forms for every attribute (`config.prefix`, default `data-hx-`).
@@ -249,9 +249,18 @@ swap/trigger grammars must be confirmed against the official v4 migration guide
 before the rule messages are written. They are not derived from the minified
 build alone.
 
-Extension attributes are only "known" when the extension is enabled. Default:
-all extensions thx ships assets for. Override with `-ext sse,ws` (not built
-yet; until then every shipped extension counts as enabled).
+Extension attributes are always "known" to `unknown-attr`. Whether the
+extension is actually loaded is the separate warning `htmx/extension-not-loaded`
+(✅), so it can be disabled on its own:
+
+- The project collects the `src` of every `<script>` in the module's templates,
+  static URLs and `{ … }` expressions alike. Compared lowercase with only
+  letters and digits kept, `/assets/hx-sse.min.js`, a CDN URL and
+  `routes.Assets().HxSseMinJs()` all contain `hxsse`.
+- If no script loads htmx core (`htmx`), the scripts are bundled elsewhere and
+  the rule stays silent rather than flagging every extension attribute.
+- `-ext sse,ws` overrides detection, e.g. for bundler setups. Unknown names exit
+  `2`.
 
 htmx's `config.metaCharacter` (e.g. `hx-on-click` instead of `hx-on:click`) is
 not supported: thx apps use the default `:`, and accepting both would hide
@@ -308,13 +317,30 @@ Mirrors htmx 4's `parseSwapSpec` + HCON:
 - `hx-swap-oob` also accepts `true` and the compact `style:selector` form
   (no spaces), where only the style is checked.
 
+#### trigger-syntax
+
+Mirrors `parseTriggerSpecs` (✅): specs split at top-level commas
+(`HCON.split`: not inside quotes, `[]`, `()` or `<…/>`), each an event name
+with an optional `[filter]` attached directly, then HCON modifiers.
+
+- Known modifiers: `once`, `prevent`, `stop`, `halt`, `consume`, `changed`,
+  `capture`, `passive` (boolean); `delay`, `throttle` (duration); `from`,
+  `target`, `root` (selector); `threshold` (number); `rootMargin`. A drift
+  test checks each is still read by the vendored `htmx.min.js`.
+- `every` needs an interval as its first token (`every 2s`).
+- Event names are not checked: custom events are arbitrary.
+- htmx 2 leftovers get targeted hints: an unquoted multi-word selector
+  (`from:closest form` is read as `from:closest` plus a modifier `form`), a
+  filter after the modifiers (`every 1s [cond]`), and the removed `queue`
+  (now `hx-sync`).
+
 ### thx (Layer 2)
 
 | Rule | Sev | Checks |
 |---|---|---|
 | `thx/verb-mismatch` ✅ | error | `hx-get/post/put/patch/delete` (and `<form method>` + `action`) points at a route registered with a different method. `hx-sse:connect` must target an `SSE` route, `hx-ws:connect` a `WS` route. `href` must target a `GET` route. |
-| `thx/form-unknown-field` ✅ | error | Inside a `<form>` whose request resolves to a route, a static `name` on `input`/`select`/`textarea`/`button` that does not address a field of the route's input type. Mirrors `ErrUnknownKey`. |
-| `thx/query-unknown-param` | warning | `routes.X().Query("key", …)` with a static key not present in the route's query type. Query decoding ignores unknown keys, so this is a silent no-op. |
+| `thx/form-unknown-field` ✅ | error / warning | Inside a `<form>` whose request resolves to a route, a static `name` on `input`/`select`/`textarea`/`button` that the route does not decode. POST/PUT/PATCH check the input type's keys (error, mirrors `ErrUnknownKey`); GET and DELETE, whose fields htmx sends in the query string, check the query type's keys (warning, the query decoder drops them). |
+| `thx/query-unknown-param` ✅ | warning | `routes.X().Query("key", …)` with a static key not present in the route's query type. Query decoding ignores unknown keys, so this is a silent no-op. |
 | `thx/literal-route` ✅ | warning | Static URL in a request/link attribute that matches a registered route pattern. Use the generated `routes` helper instead. |
 | `thx/unknown-route` ✅ | warning | Static same-origin URL (`/…`) that matches neither a registered route nor an asset prefix. Warning because other handlers may be mounted on `Router.Mux` directly. |
 
@@ -337,9 +363,15 @@ segment and `{param...}` as the rest; a trailing slash is ignored. Only
 literal URLs are checked: a dynamic `{ … }` that does not resolve to a route
 helper is not seen.
 
+`query-unknown-param` looks at every `routes.X().Query("key", …)` with a
+literal key (✅), including chained and nested calls, in attribute values,
+`{ … }` output, `@component(…)` arguments and `{{ … }}` code blocks. Go code
+outside templates in a `.templ` file is not checked.
+
 `form-unknown-field` resolves the form's route like `verb-mismatch` (helper
-expression or literal URL) and only checks routes with known form keys, so GET
-forms are left to `query-unknown-param`. Controls that never submit their name
+expression or literal URL) and checks the keys the fields arrive in: form keys
+for POST/PUT/PATCH, query keys for GET and DELETE (htmx 4 moves their fields
+into the URL). Routes without known keys are skipped. Controls that never submit their name
 (`input` of type `button`/`reset`/`image`, `button` of type `button`/`reset`)
 are skipped, as are nested forms. Implemented (✅).
 
@@ -376,7 +408,8 @@ failure, `2` usage or setup error.
 
 Flags only for v1: `-disable`, `-ext`, `-format`. A config file is
 added only once flags stop being enough. `-disable` rejects unknown rule names
-(exit `2`), so a typo never leaves a rule silently enabled.
+(exit `2`), so a typo never leaves a rule silently enabled; `-ext` rejects unknown
+extension names the same way.
 
 Inline suppression uses a templ Go comment on the line above the element:
 
@@ -394,7 +427,9 @@ Implemented (✅) as:
 - Rule names separated by commas and/or spaces; at least one is required, so
   there is no blanket ignore.
 - It applies to diagnostics starting on the line directly below the comment
-  only. Children of the element on later lines are not covered.
+  and, when an element starts there, on the further lines of its opening tag,
+  so attributes of a multi-line tag are covered. Children of the element are
+  not.
 - Unknown rule names are not an error: the diagnostic simply stays visible,
   which makes the typo obvious.
 
@@ -426,12 +461,13 @@ Implemented (✅) as:
 1. **Skeleton.** ✅ CLI dispatcher, port templ-lint engine + html/a11y rules,
    text/json reporters, `-disable`, test harness.
 2. **htmx syntax.** ✅ `unknown-attr`, `removed-attr`, `swap-syntax`;
-   attribute tables with drift test; inline suppression. Open: `-ext`.
+   attribute tables with drift test; inline suppression. `-ext` and extension
+   detection followed after step 5.
 3. **Route resolution.** ✅ `routetable` (generated `gen.go` parsing),
    `Pass` API; `verb-mismatch`, `literal-route`, `unknown-route`.
 4. **Forms.** ✅ Generator key directives, shared decoder key cases
    (`internal/formkeys`); `form-unknown-field`.
-5. **Rest.** `trigger-syntax`, `target-exists`, `query-unknown-param`.
+5. **Rest.** ✅ `trigger-syntax`, `target-exists`, `query-unknown-param`.
 
 Steps 1–3 are the MVP.
 
@@ -449,9 +485,9 @@ Steps 1–3 are the MVP.
 
 ## Open questions
 
-1. **Extension enablement.** Can the enabled extensions be detected from the
-   app (e.g. which `gen/assets` scripts the layout includes) instead of a flag?
+1. **Extension enablement.** ✅ Answered: detected from the module's `<script>`
+   tags, with `-ext` as override (see `htmx/extension-not-loaded`).
 2. **Runtime parity.** Should `thx/form-unknown-field` also run as a debug-mode
    runtime assertion, so the decoder and the linter are guaranteed to agree?
-3. **templ-lint repo.** Archive it once step 1 lands, or keep it as a generic
-   non-thx templ linter for the html/a11y rules?
+3. **templ-lint repo.** ✅ Answered: deleted. `thx lint` covers it completely,
+   and its html, a11y and htmx rules also run on templ projects without thx.

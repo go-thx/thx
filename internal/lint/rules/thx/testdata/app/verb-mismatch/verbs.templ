@@ -20,6 +20,12 @@ templ Verbs(id string, other string) {
 	<button type="button" hx-action={ routes.Public().PostLogin().Path() } hx-method="post"></button>
 	// want "thx/verb-mismatch"
 	<button type="button" hx-action={ routes.Public().PostLogin().Path() }></button>
+	<form hx-action={ routes.Public().PostLogin().Path() } method="post"></form>
+	<button type="button" hx-action={ routes.Public().PostLogin().Path() } data-hx-method="post"></button>
+	<button type="button" hx-action={ routes.Public().PostLogin().Path() } hx-method:inherited="post"></button>
+	<button type="button" hx-action={ routes.Public().GetLogin().Path() } hx-method={ other }></button>
+	// want "thx/verb-mismatch"
+	<form hx-action={ routes.Public().GetLogin().Path() } method="post"></form>
 	<form action={ routes.Public().PostLogin().Path() } method="post"></form>
 	// want "thx/verb-mismatch"
 	<form action={ routes.Public().PostLogin().Path() }></form>

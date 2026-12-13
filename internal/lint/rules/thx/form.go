@@ -22,10 +22,20 @@ var nonSubmittingTypes = map[string][]string{
 	"textarea": nil,
 }
 
-// FormUnknownField flags form controls whose name the target route's input
-// type does not declare. The form decoder rejects unknown keys, so submitting
-// the form fails with 400 Bad Request.
+// FormUnknownField flags form controls whose name the target route does not
+// declare. A body (POST, PUT, PATCH) goes to the form decoder, which rejects
+// unknown keys with 400 Bad Request. GET and DELETE send the fields as query
+// parameters, which the query decoder silently drops.
 type FormUnknownField struct{}
+
+// fieldCheck is how a route receives a form's fields: the keys it decodes
+// them with and what an unknown field costs.
+type fieldCheck struct {
+	route       routetable.Route
+	keys        *routetable.Keys
+	severity    lint.Severity
+	consequence string
+}
 
 func (FormUnknownField) Name() string {
 	return "thx/form-unknown-field"
@@ -42,36 +52,67 @@ func (FormUnknownField) Check(pass *lint.Pass, node parser.Node) {
 		return
 	}
 
-	route, isResolved := submittedRoute(routes, form)
+	check, isResolved := submittedFields(routes, form)
 	if !isResolved {
 		return
 	}
 
 	for _, control := range collectControlNames(form.Children, nil) {
-		if route.Form.Accepts(control.Value) {
+		if check.keys.Accepts(control.Value) {
 			continue
 		}
 
-		message := fmt.Sprintf("%s does not accept the form field %q, so submitting fails with 400", routes.Helper(route), control.Value)
+		message := fmt.Sprintf("%s does not accept the form field %q, %s", routes.Helper(check.route), control.Value, check.consequence)
 		pass.Report(lint.Diagnostic{
-			Message:  lint.WithSuggestion(message, control.Value, route.Form.Patterns()),
-			Severity: lint.SeverityError,
+			Message:  lint.WithSuggestion(message, control.Value, check.keys.Patterns()),
+			Severity: check.severity,
 			Range:    control.ValueRange,
 		})
 	}
 }
 
-// submittedRoute finds the route the form posts its fields to: the first
-// request target that resolves to a route decoding a body.
-func submittedRoute(routes *routetable.FileRoutes, form *parser.Element) (routetable.Route, bool) {
+// submittedFields finds how the form's fields are received: through the
+// first request target that resolves to a route with known keys.
+func submittedFields(routes *routetable.FileRoutes, form *parser.Element) (fieldCheck, bool) {
 	for _, target := range requestTargets(form) {
 		route, isResolved := targetRoute(routes, target)
-		if isResolved && route.Form != nil {
-			return route, true
+		if !isResolved {
+			continue
+		}
+
+		if check, isKnown := fieldCheckFor(route); isKnown {
+			return check, true
 		}
 	}
 
-	return routetable.Route{}, false
+	return fieldCheck{}, false
+}
+
+// fieldCheckFor picks the keys the route decodes the fields with, by where
+// the request carries them.
+func fieldCheckFor(route routetable.Route) (fieldCheck, bool) {
+	switch route.Method {
+	case methodPost, methodPut, methodPatch:
+		check := fieldCheck{
+			route:       route,
+			keys:        route.Form,
+			severity:    lint.SeverityError,
+			consequence: "so submitting fails with 400",
+		}
+
+		return check, route.Form != nil
+	case methodGet, methodDelete:
+		check := fieldCheck{
+			route:       route,
+			keys:        route.Query,
+			severity:    lint.SeverityWarning,
+			consequence: "which is sent as a query parameter the handler never sees",
+		}
+
+		return check, route.Query != nil
+	default:
+		return fieldCheck{}, false
+	}
 }
 
 // targetRoute resolves a request target to a route it may reach, through

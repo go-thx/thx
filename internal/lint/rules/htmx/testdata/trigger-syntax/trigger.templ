@@ -5,6 +5,7 @@ templ Triggers(trigger string) {
 	<div hx-get="/a" hx-trigger="click once, keyup changed delay:500ms"></div>
 	<div hx-get="/a" hx-trigger="click[ctrlKey && shiftKey] throttle:1s"></div>
 	<div hx-get="/a" hx-trigger="every 2s"></div>
+	<div hx-get="/a" hx-trigger="click delay: 500ms, keyup throttle :1s from : document"></div>
 	<div hx-get="/a" hx-trigger="load, revealed, intersect threshold:0.5 rootMargin:10px"></div>
 	<div hx-get="/a" hx-trigger='click from:"closest form", keyup from:document'></div>
 	<div hx-get="/a" hx-trigger="click from:<closest form/>"></div>
