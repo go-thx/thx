@@ -25,11 +25,12 @@ func (DuplicateAttr) Check(node parser.Node, report lint.Reporter) {
 
 	seen := make(map[string]bool, len(element.Attributes))
 	for _, attribute := range element.Attributes {
-		name := lint.AttrName(attribute)
-		if name == "" {
+		static, isStatic := lint.StaticAttributeOf(attribute)
+		if !isStatic {
 			continue
 		}
 
+		name := static.Name
 		if seen[name] {
 			report(lint.Diagnostic{
 				Message:  fmt.Sprintf("<%s> declares attribute %q more than once", element.Name, name),

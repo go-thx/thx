@@ -23,10 +23,9 @@ import (
 	"github.com/go-thx/thx/internal/lint"
 )
 
-var (
-	wantComment = regexp.MustCompile(`^\s*want\s+(.+)$`)
-	quotedName  = regexp.MustCompile(`"([^"]+)"`)
-)
+const wantDirective = "want"
+
+var quotedName = regexp.MustCompile(`"([^"]+)"`)
 
 // Run lints every .templ file in dir with the given rules and compares the
 // diagnostics against the file's want comments.
@@ -81,13 +80,13 @@ func expectedRules(templateFile *parser.TemplateFile) lineRules {
 			return
 		}
 
-		match := wantComment.FindStringSubmatch(comment.Contents)
-		if match == nil {
+		arguments, isWant := lint.Directive(comment, wantDirective)
+		if !isWant {
 			return
 		}
 
-		targetLine := comment.Range.To.Line + 2
-		for _, quoted := range quotedName.FindAllStringSubmatch(match[1], -1) {
+		targetLine := lint.CommentTargetLine(comment) + 1
+		for _, quoted := range quotedName.FindAllStringSubmatch(arguments, -1) {
 			expected[targetLine] = append(expected[targetLine], quoted[1])
 		}
 	})

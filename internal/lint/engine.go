@@ -28,8 +28,12 @@ func (e *Engine) RunFile(path string) (FileDiagnostics, error) {
 }
 
 // Run walks every node of the file and collects diagnostics from all rules,
-// sorted by position.
+// sorted by position. Diagnostics silenced by an ignore directive are dropped.
 func (e *Engine) Run(templateFile *parser.TemplateFile) []Diagnostic {
+	return collectSuppressions(templateFile).filter(e.check(templateFile))
+}
+
+func (e *Engine) check(templateFile *parser.TemplateFile) []Diagnostic {
 	var diagnostics []Diagnostic
 	collect := func(diagnostic Diagnostic) {
 		diagnostics = append(diagnostics, diagnostic)
