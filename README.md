@@ -258,6 +258,29 @@ Groups are named after their `WithPath` prefix (`/public` → `Public()`), route
 
 The generated `gen.go` also records which keys each route's query and form decoders accept, as `//thx:query` and `//thx:form` comments. They cost nothing at runtime; `thx lint` reads them.
 
+## Describing routes
+
+`thx describe routes` prints the same route tree `generate routes` works from, without writing anything, which is useful to check what the extractor sees:
+
+```bash
+go tool thx describe routes                           # ./...
+go tool thx describe routes --json ./web/...
+```
+
+```
+METHOD  PATH                 NAME       QUERY  FORM
+GET     /                    GetIndex   -      -
+GET     /public/login        GetLogin   path   -
+POST    /public/login        PostLogin  -      email,password,path
+GET     /private/users/{id}  GetUser    tab    -
+SSE     /private/events      Events     -      -
+WS      /private/ws          Ws         -      -
+
+assets Assets → /assets (4 files)
+```
+
+`QUERY` and `FORM` list the keys the route's decoders accept. `--json` adds each route's group and path parameters. Extraction starts at every top-level `Routes()` method — one not called by another `Routes()` method — and follows the calls from there. Handlers registered directly on `Router.Mux` are invisible to both commands.
+
 ## Linting templates
 
 `thx lint` checks `.templ` files for mistakes neither the Go compiler nor templ can see: htmx 4 attribute and syntax errors, and requests that do not fit the routes your app actually registers.
@@ -299,26 +322,6 @@ All checks are static: dynamic values, spread attributes and fields rendered by 
 ```
 
 ## Debugging
-
-### Listing routes
-
-`thx routes` prints every route the app declares, with its decoded types and the generated helper that builds its URL:
-
-```bash
-go tool thx routes                  # ./...
-go tool thx routes -format json ./web/...
-```
-
-```text
-METHOD  PATH         QUERY            INPUT           HELPER
-GET     /            web.SearchQuery  -               Index()
-POST    /login       struct{}         web.LoginInput  PostLogin()
-GET     /users/{id}  struct{}         -               Users().GetUser(id)
-```
-
-It reads the same route declarations as `thx generate routes`, so a route missing here is also missing from the generated helpers.
-
-### Debug headers
 
 `WithDebug` shows how thx handled a request in the browser's network panel. Wire it to your own config flag. thx never turns it on by itself:
 
@@ -715,6 +718,117 @@ func (c *Controller) postComment(ctx thx.Context, _ struct{}, form commentForm) 
 ```
 
 The primary component renders normally with layouts. OOB swaps are appended for HTMX requests only.
+
+## Testing
+
+The `thxtest` package tests routes and handlers with the standard `testing` package — no assertion library, no running server.
+
+```bash
+go get github.com/go-thx/thx/thxtest
+```
+
+### Route tests
+
+`thxtest.New` builds a client around a set of routes and drives them through the real router: middleware, query and form decoding, layouts, partial rendering, and panic recovery all behave as in production.
+
+```go
+func TestGetUser(t *testing.T) {
+    client := thxtest.New(t, controller.Routes()...)
+
+    // Full page: layouts applied.
+    client.Get("/users/42").
+        AssertOK().
+        AssertBodyContains("<html", "Ada Lovelace")
+
+    // Partial request: fragment only.
+    client.Get("/users/42", thxtest.Partial()).
+        AssertOK().
+        AssertBodyNotContains("<html")
+}
+```
+
+Request options build everything a handler can read: `Query`, `QueryValues`, `Header`, `Cookie`, `Param`, `Form`, `Field`, `File`, `JSON`, `Body`, `Auth`, `WithValue`, and the HTMX shorthands `HTMX`, `Partial`, `Boosted`, `HistoryRestore`, `CurrentURL`, `Source`, `Target`.
+
+```go
+client.Post("/users",
+    thxtest.Form(url.Values{"name": {"Ada"}}),
+    thxtest.Field("tags", "go"),
+    thxtest.Field("tags", "htmx"),
+    thxtest.File("avatar", "face.png", pngBytes),
+).AssertStatus(http.StatusCreated)
+```
+
+`thxtest.Auth` marks a request as authenticated, so guarded routes and `auth.Context[T]` handlers can be tested without wiring the real auth middleware:
+
+```go
+client.Get("/private/me").AssertStatus(http.StatusUnauthorized)
+client.Get("/private/me", thxtest.Auth(model.User{ID: 1, Name: "Ada"})).
+    AssertBodyContains("Ada")
+```
+
+Cookies set by a response are sent with subsequent requests, mirroring the browser. That makes redirect and flash flows testable end to end:
+
+```go
+client.Post("/posts", thxtest.Form(url.Values{"title": {"Hello"}})).
+    AssertRedirect("/posts").
+    AssertFlash("success", "Post created.")
+
+client.Get("/posts").AssertBodyContains("Post created.")
+```
+
+Use `client.ClearCookies()` to reset, or `thxtest.NewHandler(t, handler)` when the application wires its routes into a mux or outer middleware.
+
+### Response assertions
+
+Every assertion returns the response for chaining and reports failures via `t.Errorf`.
+
+| Area | Assertions |
+| --- | --- |
+| Status | `AssertOK`, `AssertStatus`, `AssertStopPolling` |
+| Body | `AssertBody`, `AssertBodyContains`, `AssertBodyNotContains` |
+| JSON | `AssertJSON`, `DecodeJSON` |
+| Headers | `AssertHeader`, `AssertNoHeader` |
+| Navigation | `AssertRedirect`, `AssertLocation`, `AssertPushURL`, `AssertReplaceURL`, `AssertRefresh` |
+| Swapping | `AssertRetarget`, `AssertReselect`, `AssertReswap` |
+| Events | `AssertTrigger`, `AssertTriggerData`, `AssertNoTrigger`, `Triggers` |
+| Cookies | `AssertCookie`, `AssertCookieDeleted`, `Cookies` |
+| Flashes | `AssertFlash`, `Flashes` |
+
+`AssertRedirect` matches `HX-Redirect` for HTMX requests and `Location` otherwise, so the same assertion covers both paths. `AssertReswap` compares the full header including modifiers:
+
+```go
+client.Post("/save", thxtest.HTMX()).
+    AssertReswap("outerHTML swap:100ms transition:true").
+    AssertRetarget("#form").
+    AssertTriggerData("saved", map[string]any{"id": 1})
+```
+
+Reach for `resp.Recorder()`, `resp.Status()`, `resp.Body()`, or `resp.Header(key)` for anything the assertions do not cover.
+
+### Handler and component tests
+
+`thxtest.Context` builds a `thx.Context` without a router, for unit-testing a single handler or a templ component that calls `thx.ViewContext`. The returned response records what the context writes; `Write` runs the `thx.Result` a handler returned.
+
+```go
+func TestDeleteUser(t *testing.T) {
+    ctx, res := thxtest.Context(t, thxtest.Param("id", "42"), thxtest.HTMX())
+
+    res.Write(controller.deleteUser(ctx, struct{}{})).
+        AssertOK().
+        AssertTrigger("userDeleted")
+}
+
+func TestUserCard(t *testing.T) {
+    ctx, _ := thxtest.Context(t, thxtest.HTMX(), thxtest.Target("#list"))
+
+    html := thxtest.Render(t, ctx, userCard(user))
+    if !strings.Contains(html, "Ada") {
+        t.Errorf("card = %q", html)
+    }
+}
+```
+
+Router behaviour is not applied here: layouts are not wrapped and partial requests do not disable them. Use `thxtest.New` for the full pipeline, and `thxtest.ContextFor(t, method, target, opts...)` when the handler inspects the method or request URI.
 
 ## Intentionally not included
 

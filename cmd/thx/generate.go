@@ -20,17 +20,12 @@ func runGenerateRoutes(args []string) error {
 		return fmt.Errorf("parse flags: %w", err)
 	}
 
-	pattern := "./..."
-	if flags.NArg() > 0 {
-		pattern = flags.Arg(0)
-	}
-
 	cwd, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("failed to get working directory: %w", err)
 	}
 
-	tree, err := loadRouteTree(cwd, pattern)
+	tree, err := loadRouteTree(cwd, flags.Arg(0))
 	if err != nil {
 		return err
 	}
@@ -69,9 +64,13 @@ func runGenerateRoutes(args []string) error {
 	return nil
 }
 
-// loadRouteTree extracts the routes declared by the packages matching
-// pattern, relative to dir.
+// loadRouteTree loads the packages matching pattern, relative to dir, and
+// extracts their route tree. An empty pattern defaults to "./...".
 func loadRouteTree(dir, pattern string) (*codegen.RouteTree, error) {
+	if pattern == "" {
+		pattern = "./..."
+	}
+
 	pkgs, err := codegen.LoadPackages(dir, pattern)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load packages: %w", err)

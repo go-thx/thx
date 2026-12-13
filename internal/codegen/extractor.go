@@ -287,15 +287,7 @@ func (e *extractor) extractRoute(pkg *packages.Package, call *ast.CallExpr, meth
 		PathParams: pathParams,
 	}
 
-	queryType, inputType := handlerParamTypes(pkg, call.Args[1], method)
-	if queryType != nil {
-		entry.Query = KeySchemaOf(queryType)
-		entry.QueryType = packageQualifiedName(queryType)
-	}
-	if inputType != nil {
-		entry.Form = KeySchemaOf(inputType)
-		entry.InputType = packageQualifiedName(inputType)
-	}
+	entry.Query, entry.Form = handlerKeySchemas(pkg, call.Args[1], method)
 
 	return entry
 }
@@ -503,11 +495,11 @@ func (e *extractor) followRoutesCall(pkg *packages.Package, call *ast.CallExpr, 
 // bodyMethods are the methods whose handlers decode a request body.
 var bodyMethods = []string{"POST", "PUT", "PATCH", "DELETE"}
 
-// handlerParamTypes reads the decoded types from the handler as passed to the
+// handlerKeySchemas reads the decoded types from the handler as passed to the
 // route function, before any auth wrapper is unwrapped: func(Context, Q) for
 // GET, func(Context, Q, I) for body methods, and func(Context, Q, stream) for
-// SSE and WS. The input type is nil for routes without a decoded body.
-func handlerParamTypes(pkg *packages.Package, handler ast.Expr, method string) (query, input types.Type) {
+// SSE and WS.
+func handlerKeySchemas(pkg *packages.Package, handler ast.Expr, method string) (query, form *KeySchema) {
 	handlerType := pkg.TypesInfo.TypeOf(handler)
 	if handlerType == nil {
 		return nil, nil
@@ -518,21 +510,13 @@ func handlerParamTypes(pkg *packages.Package, handler ast.Expr, method string) (
 		return nil, nil
 	}
 
-	query = signature.Params().At(1).Type()
+	query = KeySchemaOf(signature.Params().At(1).Type())
 
 	if slices.Contains(bodyMethods, method) && signature.Params().Len() >= 3 {
-		input = signature.Params().At(2).Type()
+		form = KeySchemaOf(signature.Params().At(2).Type())
 	}
 
-	return query, input
-}
-
-// packageQualifiedName names a type the way it reads in source, qualified by
-// package name: "web.LoginInput", "struct{}".
-func packageQualifiedName(typ types.Type) string {
-	return types.TypeString(typ, func(pkg *types.Package) string {
-		return pkg.Name()
-	})
+	return query, form
 }
 
 // extractStatic extracts a static asset group from a thx.Static call,
