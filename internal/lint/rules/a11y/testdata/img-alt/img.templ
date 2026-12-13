@@ -1,0 +1,9 @@
+package fixture
+
+templ Images(attrs templ.Attributes) {
+	// want "a11y/img-alt"
+	<img src="/logo.png"/>
+	<img src="/hero.png" alt="Hero banner"/>
+	<img src="/divider.png" alt=""/>
+	<img src="/spread.png" { attrs... }/>
+}

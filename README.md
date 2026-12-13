@@ -14,9 +14,9 @@
 <p align="center">
     <a href="https://go.dev/doc/devel/release"><img src="https://img.shields.io/badge/go-v1.25-informational" alt="Go v1.25"></a>
     &nbsp;
-    <a href="https://github.com/a-h/templ"><img src="https://img.shields.io/badge/go--templ-v0.3.1001-informational" alt="Go-Templ v0.3.1001"></a>
+    <a href="https://github.com/a-h/templ"><img src="https://img.shields.io/badge/go--templ-v0.3.1020-informational" alt="Go-Templ v0.3.1020"></a>
     &nbsp;
-    <a href="https://github.com/bigskysoftware/htmx"><img src="https://img.shields.io/badge/htmx-v4.0.0--beta6-informational" alt="HTMX v4.0.0-beta6"></a>
+    <a href="https://github.com/bigskysoftware/htmx"><img src="https://img.shields.io/badge/htmx-v4.0.0-informational" alt="HTMX v4.0.0"></a>
     &nbsp;
 </p>
 
@@ -58,7 +58,7 @@ thx handles all of that so your handlers stay focused on business logic:
 go get github.com/go-thx/thx
 ```
 
-Requires Go 1.24+ and [templ](https://github.com/a-h/templ).
+Requires Go 1.25+ and [templ](https://github.com/a-h/templ).
 
 ### Minimal example
 

@@ -1,0 +1,134 @@
+package lint
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const (
+	templExtension   = ".templ"
+	recursiveSuffix  = "/..."
+	recursivePattern = "..."
+)
+
+// skippedDirNames are never descended into by a recursive pattern, mirroring
+// the go tool (vendor, testdata) plus frontend dependency folders.
+var skippedDirNames = map[string]bool{
+	"node_modules": true,
+	"testdata":     true,
+	"vendor":       true,
+}
+
+// CollectFiles expands go-style patterns into a deduplicated list of .templ
+// files:
+//
+//   - "dir/..." walks dir recursively, skipping hidden, underscore-prefixed,
+//     node_modules, testdata and vendor directories below it
+//   - "dir" lists the .templ files directly inside dir
+//   - "file.templ" is taken as is
+func CollectFiles(patterns []string) ([]string, error) {
+	collector := fileCollector{seen: make(map[string]bool)}
+
+	for _, pattern := range patterns {
+		if err := collector.addPattern(pattern); err != nil {
+			return nil, err
+		}
+	}
+
+	return collector.files, nil
+}
+
+type fileCollector struct {
+	seen  map[string]bool
+	files []string
+}
+
+func (c *fileCollector) addPattern(pattern string) error {
+	if root, isRecursive := recursiveRoot(pattern); isRecursive {
+		return c.addTree(root)
+	}
+
+	info, err := os.Stat(pattern)
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", pattern, err)
+	}
+
+	if info.IsDir() {
+		return c.addDir(pattern)
+	}
+
+	c.add(pattern)
+
+	return nil
+}
+
+func recursiveRoot(pattern string) (root string, isRecursive bool) {
+	if pattern == recursivePattern {
+		return ".", true
+	}
+
+	root, isRecursive = strings.CutSuffix(pattern, recursiveSuffix)
+	if isRecursive && root == "" {
+		root = "."
+	}
+
+	return root, isRecursive
+}
+
+func (c *fileCollector) addDir(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("read dir %s: %w", dir, err)
+	}
+
+	for _, entry := range entries {
+		if isTemplFile(entry) {
+			c.add(filepath.Join(dir, entry.Name()))
+		}
+	}
+
+	return nil
+}
+
+func (c *fileCollector) addTree(root string) error {
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if entry.IsDir() && path != root && isSkippedDir(entry.Name()) {
+			return filepath.SkipDir
+		}
+
+		if isTemplFile(entry) {
+			c.add(path)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("walk %s: %w", root, err)
+	}
+
+	return nil
+}
+
+func (c *fileCollector) add(path string) {
+	if c.seen[path] {
+		return
+	}
+
+	c.seen[path] = true
+	c.files = append(c.files, path)
+}
+
+func isTemplFile(entry fs.DirEntry) bool {
+	return !entry.IsDir() && filepath.Ext(entry.Name()) == templExtension
+}
+
+func isSkippedDir(name string) bool {
+	return skippedDirNames[name] || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
+}

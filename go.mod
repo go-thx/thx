@@ -9,4 +9,7 @@ require (
 	golang.org/x/tools v0.43.0
 )
 
-require golang.org/x/mod v0.34.0 // indirect
+require (
+	github.com/a-h/parse v0.0.0-20250122154542-74294addb73e // indirect
+	golang.org/x/mod v0.34.0 // indirect
+)

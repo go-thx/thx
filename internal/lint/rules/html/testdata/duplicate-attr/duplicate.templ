@@ -1,0 +1,10 @@
+package fixture
+
+templ Inputs(kind string) {
+	// want "html/duplicate-attr"
+	<input type="text" type="email"/>
+	// want "html/duplicate-attr"
+	<input type="text" TYPE={ kind }/>
+	<input type="text" name="email"/>
+	<div class="a" { templ.Attributes{"class": "b"}... }></div>
+}

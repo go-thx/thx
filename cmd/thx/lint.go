@@ -1,0 +1,104 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/go-thx/thx/internal/lint"
+	"github.com/go-thx/thx/internal/lint/rules"
+)
+
+const defaultLintPattern = "./..."
+
+// lintOptions holds the parsed command line of thx lint.
+type lintOptions struct {
+	format   lint.Format
+	rules    []lint.Rule
+	patterns []string
+}
+
+// runLint reports accessibility and HTML-correctness issues in .templ files.
+// Fails when any error-level diagnostic or parse failure is found; warnings
+// alone pass.
+// Usage: thx lint [-format text|json] [-disable rule,...] [<pattern> ...]
+func runLint(args []string) error {
+	options, err := parseLintOptions(args)
+	if err != nil {
+		return setupError{err: err}
+	}
+
+	files, err := lint.CollectFiles(options.patterns)
+	if err != nil {
+		return setupError{err: fmt.Errorf("collect templ files: %w", err)}
+	}
+
+	results, hasParseFailure := lintFiles(lint.New(options.rules...), files)
+
+	if err := lint.Print(os.Stdout, options.format, results); err != nil {
+		return fmt.Errorf("print diagnostics: %w", err)
+	}
+
+	if hasParseFailure || lint.CountErrors(results) > 0 {
+		return errFindings
+	}
+
+	return nil
+}
+
+func parseLintOptions(args []string) (lintOptions, error) {
+	flags := flag.NewFlagSet("lint", flag.ExitOnError)
+	formatName := flags.String("format", string(lint.FormatText), "output format: text or json")
+	disabled := flags.String("disable", "", "comma-separated rule names to skip")
+
+	if err := flags.Parse(args); err != nil {
+		return lintOptions{}, fmt.Errorf("parse flags: %w", err)
+	}
+
+	format, err := lint.ParseFormat(*formatName)
+	if err != nil {
+		return lintOptions{}, fmt.Errorf("parse -format: %w", err)
+	}
+
+	selectedRules, err := lint.SelectRules(rules.All(), splitList(*disabled))
+	if err != nil {
+		return lintOptions{}, fmt.Errorf("parse -disable: %w", err)
+	}
+
+	patterns := flags.Args()
+	if len(patterns) == 0 {
+		patterns = []string{defaultLintPattern}
+	}
+
+	return lintOptions{format: format, rules: selectedRules, patterns: patterns}, nil
+}
+
+// lintFiles lints each file, printing parse failures to stderr as they occur
+// so the remaining files are still checked.
+func lintFiles(engine *lint.Engine, files []string) (results []lint.FileDiagnostics, hasParseFailure bool) {
+	for _, file := range files {
+		result, err := engine.RunFile(file)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			hasParseFailure = true
+
+			continue
+		}
+
+		results = append(results, result)
+	}
+
+	return results, hasParseFailure
+}
+
+func splitList(value string) []string {
+	var items []string
+	for item := range strings.SplitSeq(value, ",") {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			items = append(items, trimmed)
+		}
+	}
+
+	return items
+}
