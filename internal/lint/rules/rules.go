@@ -20,9 +20,12 @@ func All() []lint.Rule {
 		htmx.UnknownAttr{},
 		htmx.RemovedAttr{},
 		htmx.SwapSyntax{},
+		htmx.TriggerSyntax{},
+		htmx.TargetExists{},
 		thx.VerbMismatch{},
 		thx.LiteralRoute{},
 		thx.UnknownRoute{},
 		thx.FormUnknownField{},
+		thx.QueryUnknownParam{},
 	}
 }

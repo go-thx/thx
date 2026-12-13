@@ -1,16 +1,21 @@
 package routetable
 
 import (
-	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/mod/modfile"
+	"github.com/go-thx/thx/internal/lint/gomod"
 )
 
-const goModFile = "go.mod"
+// Loader finds and parses generated routes packages, caching per directory.
+// Routes packages are located through go.mod alone: the import path must lie
+// inside the module that contains the templ file.
+type Loader struct {
+	modules *gomod.Finder
+	tables  map[string]*Table
+	errors  []error
+}
 
 // Import is one import of a templ file.
 type Import struct {
@@ -19,25 +24,10 @@ type Import struct {
 	Path string
 }
 
-// module is a Go module root and its module path.
-type module struct {
-	root string
-	path string
-}
-
-// Loader finds and parses generated routes packages, caching per directory.
-// Routes packages are located through go.mod alone: the import path must lie
-// inside the module that contains the templ file.
-type Loader struct {
-	modules map[string]*module
-	tables  map[string]*Table
-	errors  []error
-}
-
-// NewLoader creates an empty loader.
-func NewLoader() *Loader {
+// NewLoader creates an empty loader that locates modules through modules.
+func NewLoader(modules *gomod.Finder) *Loader {
 	return &Loader{
-		modules: map[string]*module{},
+		modules: modules,
 		tables:  map[string]*Table{},
 	}
 }
@@ -45,7 +35,7 @@ func NewLoader() *Loader {
 // ForFile returns the routes used by a templ file, or nil when none of its
 // imports is a generated routes package.
 func (l *Loader) ForFile(templPath string, imports []Import) *FileRoutes {
-	owner := l.moduleFor(filepath.Dir(templPath))
+	owner := l.modules.ForDir(filepath.Dir(templPath))
 	if owner == nil {
 		return nil
 	}
@@ -73,13 +63,13 @@ func (l *Loader) Errors() []error {
 	return l.errors
 }
 
-func (l *Loader) tableFor(owner *module, importPath string) *Table {
-	relativePath, isInModule := strings.CutPrefix(importPath, owner.path+"/")
+func (l *Loader) tableFor(owner *gomod.Module, importPath string) *Table {
+	relativePath, isInModule := strings.CutPrefix(importPath, owner.Path+"/")
 	if !isInModule {
 		return nil
 	}
 
-	dir := filepath.Join(owner.root, filepath.FromSlash(relativePath))
+	dir := filepath.Join(owner.Root, filepath.FromSlash(relativePath))
 	if table, isCached := l.tables[dir]; isCached {
 		return table
 	}
@@ -102,53 +92,4 @@ func (l *Loader) parseIfGenerated(dir string) *Table {
 	}
 
 	return table
-}
-
-// moduleFor finds the module containing dir by walking up to the nearest
-// go.mod.
-func (l *Loader) moduleFor(dir string) *module {
-	absoluteDir, err := filepath.Abs(dir)
-	if err != nil {
-		return nil
-	}
-
-	if cached, isCached := l.modules[absoluteDir]; isCached {
-		return cached
-	}
-
-	found := l.findModule(absoluteDir)
-	l.modules[absoluteDir] = found
-
-	return found
-}
-
-func (l *Loader) findModule(dir string) *module {
-	for {
-		content, err := os.ReadFile(filepath.Join(dir, goModFile))
-		if err == nil {
-			return l.parseModule(dir, content)
-		}
-
-		if !errors.Is(err, os.ErrNotExist) {
-			l.errors = append(l.errors, fmt.Errorf("read %s in %s: %w", goModFile, dir, err))
-			return nil
-		}
-
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return nil
-		}
-
-		dir = parent
-	}
-}
-
-func (l *Loader) parseModule(dir string, content []byte) *module {
-	modulePath := modfile.ModulePath(content)
-	if modulePath == "" {
-		l.errors = append(l.errors, fmt.Errorf("no module path in %s", filepath.Join(dir, goModFile)))
-		return nil
-	}
-
-	return &module{root: dir, path: modulePath}
 }

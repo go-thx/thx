@@ -37,6 +37,8 @@ const (
 	booleanModifier
 	positionModifier
 	selectorModifier
+	numberModifier
+	textModifier
 )
 
 // swapModifiers are the swap spec keys htmx 4 reads. Unknown keys are parsed
@@ -206,50 +208,6 @@ func checkPosition(key, value string) (string, bool) {
 	}
 
 	return fmt.Sprintf("%s:%s must be top or bottom", key, value), true
-}
-
-// splitModifiers splits a modifier list at whitespace and commas outside
-// quotes, like HCON.
-func splitModifiers(modifiers string) []string {
-	var tokens []string
-	var current strings.Builder
-	var openQuote rune
-
-	for _, character := range modifiers {
-		switch {
-		case openQuote != 0:
-			if character == openQuote {
-				openQuote = 0
-			}
-			current.WriteRune(character)
-		case character == '"' || character == '\'':
-			openQuote = character
-			current.WriteRune(character)
-		case character == ' ' || character == '\t' || character == '\n' || character == ',':
-			tokens = appendToken(tokens, &current)
-		default:
-			current.WriteRune(character)
-		}
-	}
-
-	return appendToken(tokens, &current)
-}
-
-func appendToken(tokens []string, current *strings.Builder) []string {
-	if current.Len() > 0 {
-		tokens = append(tokens, current.String())
-		current.Reset()
-	}
-
-	return tokens
-}
-
-func unquote(value string) string {
-	if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
-		return value[1 : len(value)-1]
-	}
-
-	return value
 }
 
 func cutLast(value, separator string) (before, after string, found bool) {

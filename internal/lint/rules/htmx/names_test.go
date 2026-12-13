@@ -69,3 +69,13 @@ func TestRemovedAttributesAreGoneFromCore(t *testing.T) {
 		}
 	}
 }
+
+func TestTriggerModifiersExistInVendoredBuild(t *testing.T) {
+	source := readAsset(t, "htmx.min.js")
+
+	for name := range triggerModifiers {
+		if !strings.Contains(source, "."+name) {
+			t.Errorf("%s is listed as a trigger modifier but htmx.min.js never reads it", name)
+		}
+	}
+}

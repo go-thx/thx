@@ -3,11 +3,16 @@ package routetable
 import (
 	"go/ast"
 	"go/parser"
+	"go/token"
+	"slices"
 )
 
 const (
 	templPackage = "templ"
 	queryMethod  = "Query"
+
+	// queryArgumentCount is the arity of the generated Route.Query(key, value).
+	queryArgumentCount = 2
 )
 
 // urlWrappers are templ functions that pass a URL through unchanged.
@@ -49,6 +54,65 @@ func (f *FileRoutes) Resolve(expression string) (Route, bool) {
 	}
 
 	return f.Table.Lookup(chain)
+}
+
+// QueryKey is a literal key set on a route helper through Query.
+type QueryKey struct {
+	Route Route
+	Key   string
+	// position orders keys as written; the syntax tree nests chained calls
+	// outermost first.
+	position token.Pos
+}
+
+// QueryKeys finds every routes.X().Query("key", …) call with a literal key
+// anywhere in a Go expression, e.g. inside templ.URL or a component call.
+func (f *FileRoutes) QueryKeys(expression string) []QueryKey {
+	syntax, err := parser.ParseExpr(expression)
+	if err != nil {
+		return nil
+	}
+
+	var keys []QueryKey
+	ast.Inspect(syntax, func(node ast.Node) bool {
+		if queryKey, isQueryKey := f.queryKey(node); isQueryKey {
+			keys = append(keys, queryKey)
+		}
+
+		return true
+	})
+
+	slices.SortFunc(keys, func(left, right QueryKey) int {
+		return int(left.position - right.position)
+	})
+
+	return keys
+}
+
+func (f *FileRoutes) queryKey(node ast.Node) (QueryKey, bool) {
+	call, isCall := node.(*ast.CallExpr)
+	if !isCall || len(call.Args) != queryArgumentCount {
+		return QueryKey{}, false
+	}
+
+	selector, isSelector := call.Fun.(*ast.SelectorExpr)
+	if !isSelector || selector.Sel.Name != queryMethod {
+		return QueryKey{}, false
+	}
+
+	key := stringLiteral(call.Args[0])
+	if key == "" {
+		return QueryKey{}, false
+	}
+
+	chain, isChain := f.helperChain(stripQueryCalls(selector.X))
+	if !isChain {
+		return QueryKey{}, false
+	}
+
+	route, isRoute := f.Table.Lookup(chain)
+
+	return QueryKey{Route: route, Key: key, position: call.Args[0].Pos()}, isRoute
 }
 
 // Helper renders the generated helper call for a route as this file spells

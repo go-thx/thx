@@ -14,6 +14,7 @@ type public struct {
 	path string
 }
 
+//thx:query
 func (p public) GetLogin() Route {
 	return Route{path: pathJoin(p.path, "/login"), method: "GET"}
 }
@@ -42,6 +43,8 @@ func (p private) GetIndex() Route {
 	return Route{path: pathJoin(p.path, "/"), method: "GET"}
 }
 
+//thx:query tab
+//thx:query filters.{key}
 func (p private) GetUser(id string) Route {
 	return Route{path: p.path + "/users" + "/" + id, method: "GET"}
 }

@@ -22,3 +22,7 @@ func TestUnknownRoute(t *testing.T) {
 func TestFormUnknownField(t *testing.T) {
 	linttest.Run(t, "testdata/app/form-unknown-field", thx.FormUnknownField{})
 }
+
+func TestQueryUnknownParam(t *testing.T) {
+	linttest.Run(t, "testdata/app/query-unknown-param", thx.QueryUnknownParam{})
+}

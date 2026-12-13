@@ -19,6 +19,9 @@ type File struct {
 	// no package written by `thx generate routes`; route rules then stay
 	// silent.
 	Routes *routetable.FileRoutes
+	// Project covers every templ file of the file's Go module. It is nil
+	// outside a module; project rules then stay silent.
+	Project *Project
 }
 
 // fileImports reads the Go imports of a templ file. templ keeps the Go code
