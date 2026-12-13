@@ -1,7 +1,6 @@
 package thxtest
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -322,8 +321,8 @@ func (r *Response) AssertCookieDeleted(name string) *Response {
 		r.tb.Errorf("cookie %q not set, want deletion", name)
 		return r
 	}
-	if cookie.MaxAge >= 0 {
-		r.tb.Errorf("cookie %q MaxAge = %d, want negative", name, cookie.MaxAge)
+	if !isExpired(cookie) {
+		r.tb.Errorf("cookie %q MaxAge = %d, Expires = %v, want expired", name, cookie.MaxAge, cookie.Expires)
 	}
 
 	return r
@@ -338,14 +337,9 @@ func (r *Response) Flashes() []thx.FlashMessage {
 		return nil
 	}
 
-	data, err := base64.RawURLEncoding.DecodeString(cookie.Value)
+	flashes, err := internal.DecodeFlashes(cookie.Value)
 	if err != nil {
-		r.tb.Fatalf("thxtest: decode flash cookie: %v", err)
-	}
-
-	var flashes []thx.FlashMessage
-	if err := json.Unmarshal(data, &flashes); err != nil {
-		r.tb.Fatalf("thxtest: unmarshal flash cookie: %v", err)
+		r.tb.Fatalf("thxtest: %v", err)
 	}
 
 	return flashes

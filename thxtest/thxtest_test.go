@@ -2,6 +2,7 @@ package thxtest_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -189,6 +190,39 @@ func TestClientCarriesCookiesAcrossRequests(t *testing.T) {
 	client.Get("/").AssertBody("no flashes")
 }
 
+func TestClientDropsExpiredCookies(t *testing.T) {
+	handler := http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/set":
+			http.SetCookie(res, &http.Cookie{Name: "theme", Value: "dark"})
+		case "/expire":
+			http.SetCookie(res, &http.Cookie{Name: "theme", Expires: time.Unix(1, 0)})
+		default:
+			if cookie, err := req.Cookie("theme"); err == nil {
+				_, _ = io.WriteString(res, cookie.Value)
+			}
+		}
+	})
+
+	client := thxtest.NewHandler(t, handler)
+
+	client.Get("/set")
+	client.Get("/").AssertBody("dark")
+
+	client.Get("/expire").AssertCookieDeleted("theme")
+	client.Get("/").AssertBody("")
+}
+
+func TestJSONEncodeFailureIsFatal(t *testing.T) {
+	fake := &fakeTB{}
+
+	thxtest.NewRequest(fake, http.MethodPost, "/", thxtest.JSON(make(chan int)))
+
+	if len(fake.fatals) != 1 || !strings.Contains(fake.fatals[0], "encode JSON body") {
+		t.Errorf("fatals = %q, want one JSON encode failure", fake.fatals)
+	}
+}
+
 func TestClientAuth(t *testing.T) {
 	routes := thxauth.WithGuard("/private", []thx.Route{
 		thx.Get("/me", thxauth.Get(func(ctx thxauth.Context[user], _ struct{}) thx.Result {
@@ -257,6 +291,7 @@ type fakeTB struct {
 	testing.TB
 
 	failures []string
+	fatals   []string
 }
 
 func (f *fakeTB) Helper() {}
@@ -264,6 +299,10 @@ func (f *fakeTB) Helper() {}
 func (f *fakeTB) Errorf(format string, args ...any) {
 	f.failures = append(f.failures, format)
 	_ = args
+}
+
+func (f *fakeTB) Fatalf(format string, args ...any) {
+	f.fatals = append(f.fatals, fmt.Sprintf(format, args...))
 }
 
 func TestAssertionsReportFailures(t *testing.T) {

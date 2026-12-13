@@ -23,6 +23,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -30,6 +31,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/go-thx/thx"
@@ -129,15 +131,26 @@ func (c *Client) Do(req *http.Request) *Response {
 }
 
 // storeCookies merges the response's Set-Cookie headers into the client jar,
-// honouring deletions via a negative MaxAge.
+// honouring deletions via a negative MaxAge or an Expires in the past.
 func (c *Client) storeCookies(res *Response) {
 	for _, cookie := range res.Cookies() {
-		if cookie.MaxAge < 0 {
+		if isExpired(cookie) {
 			delete(c.cookies, cookie.Name)
 			continue
 		}
+
 		c.cookies[cookie.Name] = cookie.Value
 	}
+}
+
+// isExpired reports whether a Set-Cookie instructs the browser to drop the
+// cookie. A positive MaxAge takes precedence over Expires, as in browsers.
+func isExpired(cookie *http.Cookie) bool {
+	if cookie.MaxAge != 0 {
+		return cookie.MaxAge < 0
+	}
+
+	return !cookie.Expires.IsZero() && cookie.Expires.Before(time.Now())
 }
 
 // Context builds a [thx.Context] backed by an httptest request and recorder,
@@ -149,11 +162,7 @@ func (c *Client) storeCookies(res *Response) {
 // requests do not disable them. Use [New] to exercise the full pipeline.
 func Context(tb testing.TB, opts ...Option) (thx.Context, *Response) {
 	tb.Helper()
-
-	req := NewRequest(tb, http.MethodGet, "/", opts...)
-	rec := httptest.NewRecorder()
-
-	return internal.NewContext(req, rec), &Response{tb: tb, rec: rec, req: req}
+	return ContextFor(tb, http.MethodGet, "/", opts...)
 }
 
 // ContextFor is [Context] with an explicit method and target, for handlers
@@ -189,6 +198,10 @@ func NewRequest(tb testing.TB, method, target string, opts ...Option) *http.Requ
 	b := &builder{header: make(http.Header), query: make(url.Values)}
 	for _, opt := range opts {
 		opt(b)
+	}
+
+	if b.err != nil {
+		tb.Fatalf("thxtest: build request: %v", b.err)
 	}
 
 	body, contentType := b.buildBody(tb)
@@ -250,6 +263,8 @@ type builder struct {
 	files       []formFile
 	body        io.Reader
 	contentType string
+
+	err error
 }
 
 type formFile struct {
@@ -303,12 +318,16 @@ type Option func(*builder)
 
 // Header sets a request header.
 func Header(key, value string) Option {
-	return func(b *builder) { b.header.Set(key, value) }
+	return func(b *builder) {
+		b.header.Set(key, value)
+	}
 }
 
 // Query adds a query parameter.
 func Query(key, value string) Option {
-	return func(b *builder) { b.query.Add(key, value) }
+	return func(b *builder) {
+		b.query.Add(key, value)
+	}
 }
 
 // QueryValues adds all given query parameters.
@@ -381,14 +400,15 @@ func File(field, filename string, content []byte) Option {
 // JSON sets a JSON-encoded request body.
 func JSON(data any) Option {
 	return func(b *builder) {
+		b.contentType = "application/json"
+
 		encoded, err := json.Marshal(data)
 		if err != nil {
-			b.body = strings.NewReader("")
-			b.contentType = "application/json"
+			b.err = fmt.Errorf("encode JSON body: %w", err)
 			return
 		}
+
 		b.body = bytes.NewReader(encoded)
-		b.contentType = "application/json"
 	}
 }
 

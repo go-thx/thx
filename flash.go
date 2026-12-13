@@ -1,8 +1,6 @@
 package thx
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"unicode/utf8"
 
 	"github.com/go-thx/thx/internal"
@@ -19,10 +17,7 @@ type flashPendingKey struct{}
 type flashConsumedKey struct{}
 
 // FlashMessage is a one-time message that survives a redirect.
-type FlashMessage struct {
-	Level   string `json:"level"`
-	Message string `json:"message"`
-}
+type FlashMessage = internal.FlashMessage
 
 // Flash stores a flash message that will be available on the next request.
 // Typically called before a redirect. Common levels: "success", "error",
@@ -81,13 +76,8 @@ func readFlashCookie(ctx Context) []FlashMessage {
 		clearFlashCookie(ctx)
 		return nil
 	}
-	data, err := base64.RawURLEncoding.DecodeString(raw)
+	flashes, err := internal.DecodeFlashes(raw)
 	if err != nil {
-		clearFlashCookie(ctx)
-		return nil
-	}
-	var flashes []FlashMessage
-	if err := json.Unmarshal(data, &flashes); err != nil {
 		clearFlashCookie(ctx)
 		return nil
 	}
@@ -105,11 +95,10 @@ func readFlashCookie(ctx Context) []FlashMessage {
 // writeFlashCookie encodes flash messages into a base64 cookie.
 // Silently drops the write if the encoded payload exceeds the size limit.
 func writeFlashCookie(ctx Context, flashes []FlashMessage) {
-	data, err := json.Marshal(flashes)
+	encoded, err := internal.EncodeFlashes(flashes)
 	if err != nil {
 		return
 	}
-	encoded := base64.RawURLEncoding.EncodeToString(data)
 	if len(encoded) > flashMaxCookieLen {
 		return
 	}
