@@ -50,6 +50,8 @@ thx handles all of that so your handlers stay focused on business logic:
 - **OOB swaps** — update multiple page sections in a single response with `SwapOOB`
 - **SSE and WebSocket** — first-class route types with HTMX 4.0 envelope support
 - **Result types** — explicit `Render`, `JSON`, `Raw`, `Status().Empty()` — no silent behavior
+- **Generated route helpers** — `routes.Public().PostLogin().Path()` instead of hard-coded URLs
+- **Template linting** — `thx lint` catches htmx 4 mistakes and requests that do not match your routes before they reach the browser
 - **Zero external router** — built on Go's `http.ServeMux` (Go 1.24+), no framework lock-in
 
 ## Getting started
@@ -234,6 +236,66 @@ type (
 ```
 
 See the reference app in `internal/test/` for a complete working example with auth, layouts, SSE, and WebSocket.
+
+## Generated route helpers
+
+The `thx` command reads your route definitions (`thx.Get`, `thx.Post`, …, `thx.WithPath` groups, `thx.Static` assets) and generates a package with one helper per route, so templates never hard-code a URL:
+
+```bash
+go get -tool github.com/go-thx/thx/cmd/thx
+
+go tool thx generate routes                           # ./... into gen/routes
+go tool thx generate routes -o gen/routes ./web/...
+```
+
+```templ
+<form hx-post={ routes.Public().PostLogin().Path() }>
+<a href={ templ.URL(routes.Private().GetUser(user.ID).Query("tab", "posts").Path()) }>Posts</a>
+<script src={ routes.Assets().HtmxMinJs() }></script>
+```
+
+Groups are named after their `WithPath` prefix (`/public` → `Public()`), routes after their handler (`postLogin` → `PostLogin()`), path parameters become arguments, and static assets get a content hash for cache busting. Regenerate whenever routes change, e.g. with `//go:generate go tool thx generate routes`.
+
+The generated `gen.go` also records which keys each route's query and form decoders accept, as `//thx:query` and `//thx:form` comments. They cost nothing at runtime; `thx lint` reads them.
+
+## Linting templates
+
+`thx lint` checks `.templ` files for mistakes neither the Go compiler nor templ can see: htmx 4 attribute and syntax errors, and requests that do not fit the routes your app actually registers.
+
+```bash
+go tool thx lint                                      # ./...
+go tool thx lint ./web/...
+go tool thx lint -format json -disable a11y/button-type ./web/...
+```
+
+Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-prefixed directories, `testdata`, `vendor` and `node_modules`), `dir` lists one directory, and a file path is taken as is. Output is `file:line:col: severity: message (rule)`, or a JSON array with `-format json`. The exit code is `0` for no findings or warnings only, `1` for errors or files that fail to parse, and `2` for usage errors, such as an unknown rule name in `-disable`.
+
+| Rule | Severity | Catches |
+|---|---|---|
+| `htmx/unknown-attr` | error | `hx-*` names htmx 4 does not know, with the closest match |
+| `htmx/removed-attr` | error / warning | htmx 2 attributes removed (or only shimmed) in htmx 4, with a migration hint |
+| `htmx/swap-syntax` | error | unknown `hx-swap` / `hx-swap-oob` styles and modifiers, bad values |
+| `htmx/trigger-syntax` | error | malformed `hx-trigger`, e.g. the htmx 2 `from:closest form`, which htmx 4 reads as `from:closest` |
+| `htmx/target-exists` | warning | `hx-target`, `hx-indicator`, `hx-include` or `hx-disable` set to an `#id` that no template of the module declares |
+| `thx/verb-mismatch` | error | a request whose method the route does not serve: `hx-post` at a GET route, `<a href>` at a POST route, `hx-sse:connect` at a non-SSE route |
+| `thx/form-unknown-field` | error | a form field the route's input struct does not declare; the decoder would answer `400` |
+| `thx/query-unknown-param` | warning | `.Query("key", …)` with a key the route's query struct ignores |
+| `thx/literal-route` | warning | a hard-coded URL that matches a generated route |
+| `thx/unknown-route` | warning | a local URL that matches no route and no asset |
+| `html/duplicate-attr` | error | an attribute declared twice on one element |
+| `a11y/img-alt` | error | `<img>` without `alt` |
+| `a11y/anchor-href` | warning | `<a>` without `href` |
+| `a11y/button-type` | warning | `<button>` without an explicit `type` |
+| `a11y/html-lang` | warning | `<html>` without `lang` |
+
+The `thx/*` rules apply to templates that import the generated routes package; they find it through `go.mod`, without configuration. `data-hx-*` is treated like `hx-*` everywhere.
+
+All checks are static: dynamic values, spread attributes and fields rendered by another component are skipped rather than guessed, so a rule stays silent when it cannot be sure. To silence a finding deliberately, put a Go comment naming the rule on the line above:
+
+```templ
+// thx-lint:ignore a11y/img-alt
+<img src={ src }/>
+```
 
 ## Recipes and patterns
 
@@ -618,6 +680,8 @@ thx does not include CSRF token middleware. For a typical thx application, brows
 - **HTMX custom headers** — HTMX adds `HX-Request: true` on every request. Custom headers trigger CORS preflight, so cross-origin HTMX requests are blocked unless the server explicitly allows them.
 
 Together, these cover the standard CSRF attack surface without tokens. If your application has unusual requirements (complex subdomain trust models, very old browser support), use a dedicated CSRF middleware like `gorilla/csrf` or `justinas/nosurf` via `thx.WithMiddleware`.
+
+Token middleware usually reads the token from a form field, and thx's form decoder rejects keys your `I` struct does not declare, so that field turns every submission into a `400`. Send the token in a header instead (`hx-headers` on `<body>` covers every HTMX request), or remove the field from `r.PostForm` once the middleware has checked it, as the reference app's CSRF middleware in `internal/test/web/mw` does.
 
 ### Request ID
 
