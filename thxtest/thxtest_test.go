@@ -194,7 +194,7 @@ func TestClientAuth(t *testing.T) {
 		thx.Get("/me", thxauth.Get(func(ctx thxauth.Context[user], _ struct{}) thx.Result {
 			return thx.Raw(ctx.Auth().Name)
 		})),
-	})
+	}, thxauth.Authenticated[user]())
 
 	client := thxtest.New(t, routes)
 
