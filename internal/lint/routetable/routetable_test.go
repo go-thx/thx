@@ -21,7 +21,13 @@ var generatedTree = codegen.RouteTree{
 			Prefix: "/public",
 			Routes: []codegen.RouteEntry{
 				{Name: "GetLogin", Method: "GET", Path: "/login"},
-				{Name: "PostLogin", Method: "POST", Path: "/login"},
+				{
+					Name:   "PostLogin",
+					Method: "POST",
+					Path:   "/login",
+					Query:  &codegen.KeySchema{},
+					Form:   &codegen.KeySchema{Patterns: []string{"email", "password", "items.{n}.qty"}},
+				},
 			},
 		},
 		{

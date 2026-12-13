@@ -144,7 +144,7 @@ func checkStyle(style string) []string {
 		return nil
 	}
 
-	return []string{withSuggestion(fmt.Sprintf("unknown swap style %q", style), style, swapStyles)}
+	return []string{lint.WithSuggestion(fmt.Sprintf("unknown swap style %q", style), style, swapStyles)}
 }
 
 func checkModifier(token string) []string {
@@ -153,7 +153,7 @@ func checkModifier(token string) []string {
 
 	kind, isKnown := swapModifiers[key]
 	if !isKnown {
-		return []string{withSuggestion(fmt.Sprintf("unknown modifier %q", key), key, sortedSwapModifiers)}
+		return []string{lint.WithSuggestion(fmt.Sprintf("unknown modifier %q", key), key, sortedSwapModifiers)}
 	}
 
 	if !hasValue {

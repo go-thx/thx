@@ -24,6 +24,10 @@ type Route struct {
 	// Pattern is the full path with parameters as {name}, e.g.
 	// "/private/users/{id}".
 	Pattern string
+	// Query and Form are the keys the route decodes, nil when unknown. Form
+	// is only set for methods with a request body.
+	Query *Keys
+	Form  *Keys
 }
 
 // Helper renders the route's generated helper call, e.g.

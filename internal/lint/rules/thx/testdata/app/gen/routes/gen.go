@@ -18,6 +18,10 @@ func (p public) GetLogin() Route {
 	return Route{path: pathJoin(p.path, "/login"), method: "GET"}
 }
 
+//thx:query
+//thx:form email
+//thx:form password
+//thx:form path
 func (p public) PostLogin() Route {
 	return Route{path: pathJoin(p.path, "/login"), method: "POST"}
 }
@@ -42,6 +46,16 @@ func (p private) GetUser(id string) Route {
 	return Route{path: p.path + "/users" + "/" + id, method: "GET"}
 }
 
+//thx:query
+//thx:form items.{n}.qty
+//thx:form address.street
+//thx:form tags
+//thx:form tags.{n}
+//thx:form attrs.{key}
+func (p private) PostOrder() Route {
+	return Route{path: pathJoin(p.path, "/orders"), method: "POST"}
+}
+
 func (p private) Events() Route {
 	return Route{path: pathJoin(p.path, "/events"), method: "SSE"}
 }
@@ -58,6 +72,8 @@ type admin struct {
 	path string
 }
 
+//thx:query
+//thx:form
 func (a admin) DeleteUser(id string) Route {
 	return Route{path: a.path + "/users" + "/" + id, method: "DELETE"}
 }

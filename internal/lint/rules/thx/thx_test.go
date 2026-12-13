@@ -18,3 +18,7 @@ func TestLiteralRoute(t *testing.T) {
 func TestUnknownRoute(t *testing.T) {
 	linttest.Run(t, "testdata/app/unknown-route", thx.UnknownRoute{})
 }
+
+func TestFormUnknownField(t *testing.T) {
+	linttest.Run(t, "testdata/app/form-unknown-field", thx.FormUnknownField{})
+}

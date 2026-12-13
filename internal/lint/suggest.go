@@ -1,4 +1,4 @@
-package htmx
+package lint
 
 import (
 	"fmt"
@@ -9,9 +9,9 @@ import (
 // relative to the input length, so unrelated names are not proposed.
 const maxSuggestionDistanceRatio = 3
 
-// closestMatch returns the option with the smallest case-insensitive edit
+// ClosestMatch returns the option with the smallest case-insensitive edit
 // distance to input, if it is close enough to be a plausible typo.
-func closestMatch(input string, options []string) (string, bool) {
+func ClosestMatch(input string, options []string) (string, bool) {
 	maxDistance := max(1, len(input)/maxSuggestionDistanceRatio)
 	lowerInput := strings.ToLower(input)
 
@@ -58,8 +58,10 @@ func editDistance(source, target string) int {
 	return previousRow[len(target)]
 }
 
-func withSuggestion(message, input string, options []string) string {
-	if suggestion, hasSuggestion := closestMatch(input, options); hasSuggestion {
+// WithSuggestion appends a "did you mean" hint naming the option closest to
+// input, if any is close enough.
+func WithSuggestion(message, input string, options []string) string {
+	if suggestion, hasSuggestion := ClosestMatch(input, options); hasSuggestion {
 		return fmt.Sprintf("%s (did you mean %q?)", message, suggestion)
 	}
 

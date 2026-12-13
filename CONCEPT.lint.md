@@ -51,7 +51,8 @@ Inside the thx module, as `thx lint`. Reasons:
 ```
 cmd/thx/main.go              subcommand dispatch: generate routes | lint
 cmd/thx/lint.go              flags, file collection, exit codes
-internal/codegen/            route extraction (extended, see below)
+internal/codegen/            route extraction and decoded keys (see below)
+internal/formkeys/           key cases shared by decoder and lint tests
 internal/lint/               engine, diagnostic, walker, reporters, file
                              patterns, rule selection, element helpers
                              (AttrName, HasAttr, HasSpread) shared by all rules
@@ -161,35 +162,40 @@ Unresolvable expressions (route stored in a variable, passed as a parameter,
 built by a helper) resolve to "unknown" and every rule stays silent. False
 negatives over false positives.
 
-### Extending the extractor
+### Decoded keys
 
-`gen.go` carries no input or query types, so step 4 cannot stay on the
-generated code alone. Either the generator emits the field keys (e.g. a
-generated key table per route, which keeps the lint side syntactic), or form
-rules load packages through the extractor. To be decided with step 4.
-
-`RouteEntry` currently carries only `QueryType`. Form checks need the body type
-too:
+`gen.go` carried no input or query types, so the generator now records them,
+keeping the lint side syntactic (✅). The extractor reads `Q` and `I` from the
+handler as passed to `thx.Get/Post/…` (before an `auth` wrapper is unwrapped)
+and computes the keys the decoder accepts. The generator writes them as
+directive comments above each helper, so they cost nothing at runtime:
 
 ```go
-type RouteEntry struct {
-	Name       string
-	Method     string
-	Path       string
-	PathParams []PathParam
-	QueryType  *StructInfo
-	InputType  *StructInfo
-}
+//thx:query
+//thx:form email
+//thx:form items.{n}.qty
+//thx:form attrs.{key}
+func (p public) PostLogin() Route {
 ```
 
-`StructField` must also grow a `Fields []StructField` (or `Elem *StructInfo`) for
-nested structs, slices and maps, so dotted keys like `address.street` and
-`items.0.qty` can be resolved. The tag key is `thx` (see `form.go`); `thx:"-"`
-fields are skipped.
+- One pattern per line, since a `thx` tag name may contain spaces.
+- A bare directive marks a struct without keys: any form field fails.
+- No directive means unknown (the type is not a struct), and rules stay silent.
+- `{n}` is an index (`0`–`999`, as the decoder bounds it), `{key}` a map key,
+  and a trailing `**` stands for anything below a recursive type.
+- Only keys that carry a value are listed: scalars, byte slices,
+  `encoding.TextUnmarshaler` types, and slices of those (repeated values).
+  A key naming a whole struct fails to decode, so it is not listed.
+- `//thx:form` is only written for POST, PUT, PATCH and DELETE, the methods
+  that decode a body.
 
-Key resolution must mirror the runtime decoder exactly. To prevent drift, the
-decoder's key-addressing test cases are shared as a table used by both
-`form_test.go` and the lint resolver's tests.
+Key resolution mirrors the runtime decoder (`form.go`): `thx` tags, `thx:"-"`,
+flattened untagged embedded structs, dotted paths through pointers, structs,
+slices, arrays and maps. `internal/formkeys` holds an input type plus key
+cases that both `form_test.go` (against the real decoder) and the routetable
+tests (through `codegen.KeySchemaOf` and the lint matcher) must agree on.
+The lint side may accept more where the type alone cannot tell: array indices
+beyond the array length, and anything below a recursive type.
 
 ## Rule catalogue
 
@@ -307,7 +313,7 @@ Mirrors htmx 4's `parseSwapSpec` + HCON:
 | Rule | Sev | Checks |
 |---|---|---|
 | `thx/verb-mismatch` ✅ | error | `hx-get/post/put/patch/delete` (and `<form method>` + `action`) points at a route registered with a different method. `hx-sse:connect` must target an `SSE` route, `hx-ws:connect` a `WS` route. `href` must target a `GET` route. |
-| `thx/form-unknown-field` | error | Inside a `<form>` whose request resolves to a route, a static `name` on `input`/`select`/`textarea`/`button` that does not address a field of the route's input type. Mirrors `ErrUnknownKey`. |
+| `thx/form-unknown-field` ✅ | error | Inside a `<form>` whose request resolves to a route, a static `name` on `input`/`select`/`textarea`/`button` that does not address a field of the route's input type. Mirrors `ErrUnknownKey`. |
 | `thx/query-unknown-param` | warning | `routes.X().Query("key", …)` with a static key not present in the route's query type. Query decoding ignores unknown keys, so this is a silent no-op. |
 | `thx/literal-route` ✅ | warning | Static URL in a request/link attribute that matches a registered route pattern. Use the generated `routes` helper instead. |
 | `thx/unknown-route` ✅ | warning | Static same-origin URL (`/…`) that matches neither a registered route nor an asset prefix. Warning because other handlers may be mounted on `Router.Mux` directly. |
@@ -331,7 +337,13 @@ segment and `{param...}` as the rest; a trailing slash is ignored. Only
 literal URLs are checked: a dynamic `{ … }` that does not resolve to a route
 helper is not seen.
 
-`form-unknown-field` limits, accepted for v1:
+`form-unknown-field` resolves the form's route like `verb-mismatch` (helper
+expression or literal URL) and only checks routes with known form keys, so GET
+forms are left to `query-unknown-param`. Controls that never submit their name
+(`input` of type `button`/`reset`/`image`, `button` of type `button`/`reset`)
+are skipped, as are nested forms. Implemented (✅).
+
+Limits, accepted for v1:
 
 - Fields rendered by a nested component call (`@fields()`) are not seen.
 - Inputs associated through the `form="id"` attribute, and values added via
@@ -417,8 +429,8 @@ Implemented (✅) as:
    attribute tables with drift test; inline suppression. Open: `-ext`.
 3. **Route resolution.** ✅ `routetable` (generated `gen.go` parsing),
    `Pass` API; `verb-mismatch`, `literal-route`, `unknown-route`.
-4. **Forms.** Extractor `InputType` + nested fields, shared decoder key table;
-   `form-unknown-field`.
+4. **Forms.** ✅ Generator key directives, shared decoder key cases
+   (`internal/formkeys`); `form-unknown-field`.
 5. **Rest.** `trigger-syntax`, `target-exists`, `query-unknown-param`.
 
 Steps 1–3 are the MVP.

@@ -23,5 +23,6 @@ func All() []lint.Rule {
 		thx.VerbMismatch{},
 		thx.LiteralRoute{},
 		thx.UnknownRoute{},
+		thx.FormUnknownField{},
 	}
 }

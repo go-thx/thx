@@ -56,7 +56,7 @@ func unknownAttrMessage(written, base string) string {
 		return message + " (status codes are written like 404, 40x or 4xx)"
 	}
 
-	suggestion, hasSuggestion := closestMatch(base, sortedKnownAttributes)
+	suggestion, hasSuggestion := lint.ClosestMatch(base, sortedKnownAttributes)
 	if !hasSuggestion {
 		return message
 	}

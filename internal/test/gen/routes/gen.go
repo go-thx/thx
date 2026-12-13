@@ -2,6 +2,7 @@
 
 package routes
 
+//thx:query
 func GetIndex() Route {
 	return Route{path: "/", method: "GET"}
 }
@@ -14,14 +15,20 @@ type public struct {
 	path string
 }
 
+//thx:query
 func (p public) GetLogout() Route {
 	return Route{path: pathJoin(p.path, "/logout"), method: "GET"}
 }
 
+//thx:query path
 func (p public) GetLogin() Route {
 	return Route{path: pathJoin(p.path, "/login"), method: "GET"}
 }
 
+//thx:query
+//thx:form email
+//thx:form password
+//thx:form path
 func (p public) PostLogin() Route {
 	return Route{path: pathJoin(p.path, "/login"), method: "POST"}
 }
@@ -34,18 +41,22 @@ type private struct {
 	path string
 }
 
+//thx:query
 func (p private) GetIndex() Route {
 	return Route{path: pathJoin(p.path, "/"), method: "GET"}
 }
 
+//thx:query tab
 func (p private) GetUser(id string) Route {
 	return Route{path: p.path + "/users" + "/" + id, method: "GET"}
 }
 
+//thx:query
 func (p private) Events() Route {
 	return Route{path: pathJoin(p.path, "/events"), method: "SSE"}
 }
 
+//thx:query
 func (p private) Ws() Route {
 	return Route{path: pathJoin(p.path, "/ws"), method: "WS"}
 }

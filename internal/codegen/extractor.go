@@ -7,7 +7,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -287,10 +287,7 @@ func (e *extractor) extractRoute(pkg *packages.Package, call *ast.CallExpr, meth
 		PathParams: pathParams,
 	}
 
-	queryType := e.resolveQueryType(pkg, handlerExpr)
-	if queryType != nil && len(queryType.Fields) > 0 {
-		entry.QueryType = queryType
-	}
+	entry.Query, entry.Form = handlerKeySchemas(pkg, call.Args[1], method)
 
 	return entry
 }
@@ -476,63 +473,31 @@ func (e *extractor) followRoutesCall(pkg *packages.Package, call *ast.CallExpr, 
 	e.extractFromFunc(mi.pkg, mi.decl, tree)
 }
 
-// resolveQueryType extracts the query parameter struct type from a handler's signature.
-func (e *extractor) resolveQueryType(pkg *packages.Package, handlerExpr ast.Expr) *StructInfo {
-	typ := pkg.TypesInfo.TypeOf(handlerExpr)
-	if typ == nil {
-		return nil
+// bodyMethods are the methods whose handlers decode a request body.
+var bodyMethods = []string{"POST", "PUT", "PATCH", "DELETE"}
+
+// handlerKeySchemas reads the decoded types from the handler as passed to the
+// route function, before any auth wrapper is unwrapped: func(Context, Q) for
+// GET, func(Context, Q, I) for body methods, and func(Context, Q, stream) for
+// SSE and WS.
+func handlerKeySchemas(pkg *packages.Package, handler ast.Expr, method string) (query, form *KeySchema) {
+	handlerType := pkg.TypesInfo.TypeOf(handler)
+	if handlerType == nil {
+		return nil, nil
 	}
 
-	sig, ok := typ.Underlying().(*types.Signature)
-	if !ok {
-		return nil
+	signature, isFunc := handlerType.Underlying().(*types.Signature)
+	if !isFunc || signature.Params().Len() < 2 {
+		return nil, nil
 	}
 
-	// Q is the second parameter (index 1): func(Context, Q) O
-	if sig.Params().Len() < 2 {
-		return nil
+	query = KeySchemaOf(signature.Params().At(1).Type())
+
+	if slices.Contains(bodyMethods, method) && signature.Params().Len() >= 3 {
+		form = KeySchemaOf(signature.Params().At(2).Type())
 	}
 
-	qType := sig.Params().At(1).Type()
-	return extractStructInfo(qType)
-}
-
-// extractStructInfo extracts schema-tagged fields from a struct type.
-func extractStructInfo(typ types.Type) *StructInfo {
-	st, ok := typ.Underlying().(*types.Struct)
-	if !ok {
-		return nil
-	}
-
-	if st.NumFields() == 0 {
-		return nil
-	}
-
-	info := &StructInfo{}
-	for i := range st.NumFields() {
-		field := st.Field(i)
-		tag := reflect.StructTag(st.Tag(i))
-		schemaTag := tag.Get("schema")
-		if schemaTag == "" || schemaTag == "-" {
-			continue
-		}
-
-		if idx := strings.Index(schemaTag, ","); idx >= 0 {
-			schemaTag = schemaTag[:idx]
-		}
-
-		info.Fields = append(info.Fields, StructField{
-			Name:      field.Name(),
-			Type:      field.Type().String(),
-			SchemaTag: schemaTag,
-		})
-	}
-
-	if len(info.Fields) == 0 {
-		return nil
-	}
-
-	return info
+	return query, form
 }
 
 // extractStatic extracts a static asset group from a thx.Static call,

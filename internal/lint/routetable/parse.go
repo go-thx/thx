@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/go-thx/thx/internal/codegen"
 )
 
 // GeneratedMarker is the header `thx generate routes` writes into every file.
@@ -76,7 +78,7 @@ func parseGeneratedPackage(dir string) (*generatedPackage, error) {
 			continue
 		}
 
-		syntax, err := parser.ParseFile(fileSet, file, nil, parser.SkipObjectResolution)
+		syntax, err := parser.ParseFile(fileSet, file, nil, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
 			return nil, fmt.Errorf("parse generated routes file %s: %w", file, err)
 		}
@@ -136,6 +138,8 @@ func (b tableBuilder) addDeclaration(parentChain []string, function *ast.FuncDec
 			Params:  parameterNames(function),
 			Method:  stringLiteral(fields[methodField]),
 			Pattern: evaluator.evaluate(fields[pathField]),
+			Query:   directiveKeys(function.Doc, codegen.QueryDirective),
+			Form:    directiveKeys(function.Doc, codegen.FormDirective),
 		})
 
 		return

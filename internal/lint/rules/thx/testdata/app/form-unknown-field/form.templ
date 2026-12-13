@@ -1,0 +1,68 @@
+package fixture
+
+import "fixture.test/gen/routes"
+
+templ Login(showRemember bool, fieldName string) {
+	<form hx-post={ routes.Public().PostLogin().Path() }>
+		<input type="email" name="email"/>
+		// want "thx/form-unknown-field"
+		<input type="password" name="pasword"/>
+		<input type="hidden" name={ fieldName }/>
+		<input type="text"/>
+		if showRemember {
+			<label>
+				// want "thx/form-unknown-field"
+				<input type="checkbox" name="remember"/>
+			</label>
+		}
+		<input type="text" name="search" form="other-form"/>
+		<input type="reset" name="reset"/>
+		<button type="button" name="toggle">Toggle</button>
+		// want "thx/form-unknown-field"
+		<button name="intent">Log in</button>
+	</form>
+}
+
+templ Order() {
+	<form action="/private/orders" method="post">
+		<input name="items.0.qty"/>
+		<input name="items.12.qty"/>
+		<input name="address.street"/>
+		<select name="tags"></select>
+		<input name="tags.1"/>
+		<textarea name="attrs.note"></textarea>
+		// want "thx/form-unknown-field"
+		<input name="items.qty"/>
+		// want "thx/form-unknown-field"
+		<input name="address"/>
+		// want "thx/form-unknown-field"
+		<input name="tags[]"/>
+	</form>
+}
+
+templ Delete(id string) {
+	<form hx-delete={ routes.Private().Admin().DeleteUser(id).Path() }>
+		// want "thx/form-unknown-field"
+		<input type="hidden" name="confirm" value="yes"/>
+	</form>
+}
+
+templ Unchecked() {
+	<form action="/public/login" method="get">
+		<input name="anything"/>
+	</form>
+	<form hx-get={ routes.Public().GetLogin().Path() }>
+		<input name="anything"/>
+	</form>
+	<form hx-post={ "/unknown" }>
+		<input name="anything"/>
+	</form>
+	<form hx-post="/public/login">
+		<input name="email"/>
+		// want "thx/form-unknown-field"
+		<input name="emial"/>
+		<form>
+			<input name="nested"/>
+		</form>
+	</form>
+}
