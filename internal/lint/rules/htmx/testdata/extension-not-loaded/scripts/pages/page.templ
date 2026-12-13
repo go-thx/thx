@@ -1,0 +1,13 @@
+package pages
+
+templ Page() {
+	<div hx-sse:connect="/events"></div>
+	<div data-hx-sse:close="done"></div>
+	<div hx-get="/a"></div>
+	// want "htmx/extension-not-loaded"
+	<div hx-ws:connect="/ws"></div>
+	// want "htmx/extension-not-loaded"
+	<div data-hx-ws:send:inherited></div>
+	// want "htmx/extension-not-loaded"
+	<a href="/a" hx-preload>A</a>
+}

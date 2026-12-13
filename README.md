@@ -268,7 +268,7 @@ go tool thx lint ./web/...
 go tool thx lint -format json -disable a11y/button-type ./web/...
 ```
 
-Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-prefixed directories, `testdata`, `vendor` and `node_modules`), `dir` lists one directory, and a file path is taken as is. Output is `file:line:col: severity: message (rule)`, or a JSON array with `-format json`. The exit code is `0` for no findings or warnings only, `1` for errors or files that fail to parse, and `2` for usage errors, such as an unknown rule name in `-disable`.
+Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-prefixed directories, `testdata`, `vendor` and `node_modules`), `dir` lists one directory, and a file path is taken as is. Output is `file:line:col: severity: message (rule)`, or a JSON array with `-format json`. The exit code is `0` for no findings or warnings only, `1` for errors or files that fail to parse, and `2` for usage errors, such as an unknown rule name in `-disable` or an unknown extension in `-ext`.
 
 | Rule | Severity | Catches |
 |---|---|---|
@@ -276,6 +276,7 @@ Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-pr
 | `htmx/removed-attr` | error / warning | htmx 2 attributes removed (or only shimmed) in htmx 4, with a migration hint |
 | `htmx/swap-syntax` | error | unknown `hx-swap` / `hx-swap-oob` styles and modifiers, bad values |
 | `htmx/trigger-syntax` | error | malformed `hx-trigger`, e.g. the htmx 2 `from:closest form`, which htmx 4 reads as `from:closest` |
+| `htmx/extension-not-loaded` | warning | an extension attribute (`hx-sse*`, `hx-ws*`, `hx-preload`) in a module whose templates never load that extension's script |
 | `htmx/target-exists` | warning | `hx-target`, `hx-indicator`, `hx-include` or `hx-disable` set to an `#id` that no template of the module declares |
 | `thx/verb-mismatch` | error | a request whose method the route does not serve: `hx-post` at a GET route, `<a href>` at a POST route, `hx-sse:connect` at a non-SSE route |
 | `thx/form-unknown-field` | error | a form field the route's input struct does not declare; the decoder would answer `400` |
@@ -288,7 +289,7 @@ Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-pr
 | `a11y/button-type` | warning | `<button>` without an explicit `type` |
 | `a11y/html-lang` | warning | `<html>` without `lang` |
 
-The `thx/*` rules apply to templates that import the generated routes package; they find it through `go.mod`, without configuration. `data-hx-*` is treated like `hx-*` everywhere.
+The `thx/*` rules apply to templates that import the generated routes package; they find it through `go.mod`, without configuration. `data-hx-*` is treated like `hx-*` everywhere. Loaded htmx extensions are detected from the module's `<script>` tags; if a bundler loads them instead, name them with `-ext sse,ws`.
 
 All checks are static: dynamic values, spread attributes and fields rendered by another component are skipped rather than guessed, so a rule stays silent when it cannot be sure. To silence a finding deliberately, put a Go comment naming the rule on the line above:
 

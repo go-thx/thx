@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-thx/thx/internal/lint"
 	"github.com/go-thx/thx/internal/lint/rules"
+	"github.com/go-thx/thx/internal/lint/rules/htmx"
 )
 
 const defaultLintPattern = "./..."
@@ -22,7 +23,7 @@ type lintOptions struct {
 // runLint reports accessibility and HTML-correctness issues in .templ files.
 // Fails when any error-level diagnostic or parse failure is found; warnings
 // alone pass.
-// Usage: thx lint [-format text|json] [-disable rule,...] [<pattern> ...]
+// Usage: thx lint [-format text|json] [-disable rule,...] [-ext name,...] [<pattern> ...]
 func runLint(args []string) error {
 	options, err := parseLintOptions(args)
 	if err != nil {
@@ -53,6 +54,7 @@ func parseLintOptions(args []string) (lintOptions, error) {
 	flags := flag.NewFlagSet("lint", flag.ExitOnError)
 	formatName := flags.String("format", string(lint.FormatText), "output format: text or json")
 	disabled := flags.String("disable", "", "comma-separated rule names to skip")
+	extensions := flags.String("ext", "", "comma-separated htmx extensions the app loads (default: detected from <script> tags)")
 
 	if err := flags.Parse(args); err != nil {
 		return lintOptions{}, fmt.Errorf("parse flags: %w", err)
@@ -63,7 +65,12 @@ func parseLintOptions(args []string) (lintOptions, error) {
 		return lintOptions{}, fmt.Errorf("parse -format: %w", err)
 	}
 
-	selectedRules, err := lint.SelectRules(rules.All(), splitList(*disabled))
+	ruleOptions, err := parseRuleOptions(*extensions)
+	if err != nil {
+		return lintOptions{}, fmt.Errorf("parse -ext: %w", err)
+	}
+
+	selectedRules, err := lint.SelectRules(rules.All(ruleOptions), splitList(*disabled))
 	if err != nil {
 		return lintOptions{}, fmt.Errorf("parse -disable: %w", err)
 	}
@@ -74,6 +81,16 @@ func parseLintOptions(args []string) (lintOptions, error) {
 	}
 
 	return lintOptions{format: format, rules: selectedRules, patterns: patterns}, nil
+}
+
+// parseRuleOptions validates -ext. An empty value keeps detection.
+func parseRuleOptions(extensions string) (rules.Options, error) {
+	enabledExtensions := splitList(extensions)
+	if err := htmx.ValidateExtensions(enabledExtensions); err != nil {
+		return rules.Options{}, fmt.Errorf("validate extensions: %w", err)
+	}
+
+	return rules.Options{Extensions: enabledExtensions}, nil
 }
 
 // lintFiles lints each file, printing parse failures to stderr as they occur

@@ -9,8 +9,14 @@ import (
 	"github.com/go-thx/thx/internal/lint/rules/thx"
 )
 
+// Options configures rules from command line flags.
+type Options struct {
+	// Extensions overrides the detected htmx extensions when not nil.
+	Extensions []string
+}
+
 // All returns every built-in rule.
-func All() []lint.Rule {
+func All(options Options) []lint.Rule {
 	return []lint.Rule{
 		a11y.ImgAlt{},
 		a11y.AnchorHref{},
@@ -22,6 +28,7 @@ func All() []lint.Rule {
 		htmx.SwapSyntax{},
 		htmx.TriggerSyntax{},
 		htmx.TargetExists{},
+		htmx.ExtensionNotLoaded{Enabled: options.Extensions},
 		thx.VerbMismatch{},
 		thx.LiteralRoute{},
 		thx.UnknownRoute{},

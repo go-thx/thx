@@ -74,3 +74,13 @@ func TestUnknownAttrMessages(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateExtensions(t *testing.T) {
+	if err := ValidateExtensions([]string{"sse", "ws", "preload"}); err != nil {
+		t.Errorf("shipped extensions rejected: %v", err)
+	}
+
+	if err := ValidateExtensions([]string{"sse", "morph"}); err == nil {
+		t.Error("unknown extension accepted")
+	}
+}

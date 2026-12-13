@@ -26,3 +26,15 @@ func TestTriggerSyntax(t *testing.T) {
 func TestTargetExists(t *testing.T) {
 	linttest.Run(t, "testdata/target-exists/partials", htmx.TargetExists{})
 }
+
+func TestExtensionNotLoaded(t *testing.T) {
+	linttest.Run(t, "testdata/extension-not-loaded/scripts/pages", htmx.ExtensionNotLoaded{})
+}
+
+func TestExtensionNotLoadedWithoutScriptTags(t *testing.T) {
+	linttest.Run(t, "testdata/extension-not-loaded/bundled", htmx.ExtensionNotLoaded{})
+}
+
+func TestExtensionNotLoadedOverride(t *testing.T) {
+	linttest.Run(t, "testdata/extension-not-loaded/override", htmx.ExtensionNotLoaded{Enabled: []string{"ws"}})
+}

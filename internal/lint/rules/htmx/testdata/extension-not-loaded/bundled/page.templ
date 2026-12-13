@@ -1,0 +1,7 @@
+package fixture
+
+templ Page() {
+	<script src="/static/app.bundle.js"></script>
+	<div hx-ws:connect="/ws"></div>
+	<a href="/a" hx-preload>A</a>
+}

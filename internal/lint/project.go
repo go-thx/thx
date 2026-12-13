@@ -7,7 +7,11 @@ import (
 	parser "github.com/a-h/templ/parser/v2"
 )
 
-const idAttribute = "id"
+const (
+	idAttribute       = "id"
+	sourceAttribute   = "src"
+	scriptElementName = "script"
+)
 
 // Project holds facts gathered from every templ file of the module a linted
 // file belongs to, so rules can see markup that lives in other files, such as
@@ -15,6 +19,7 @@ const idAttribute = "id"
 type Project struct {
 	collect     func() []*parser.TemplateFile
 	ids         map[string]bool
+	scripts     []string
 	isCollected bool
 }
 
@@ -32,6 +37,14 @@ func (p *Project) IDs() []string {
 	return slices.Sorted(maps.Keys(p.ids))
 }
 
+// ScriptSources returns the src of every <script> in the module, as written:
+// a static URL, or the Go source of a { … } expression.
+func (p *Project) ScriptSources() []string {
+	p.ensureCollected()
+
+	return p.scripts
+}
+
 func (p *Project) ensureCollected() {
 	if p.isCollected {
 		return
@@ -41,21 +54,43 @@ func (p *Project) ensureCollected() {
 	p.ids = map[string]bool{}
 
 	for _, templateFile := range p.collect() {
-		collectIDs(templateFile, p.ids)
+		Walk(templateFile, p.collectNode)
 	}
 }
 
-func collectIDs(templateFile *parser.TemplateFile, ids map[string]bool) {
-	Walk(templateFile, func(node parser.Node) {
-		element, isElement := node.(*parser.Element)
-		if !isElement {
-			return
+func (p *Project) collectNode(node parser.Node) {
+	switch typed := node.(type) {
+	case *parser.Element:
+		attributes := StaticAttributes(typed)
+		p.collectIDs(attributes)
+
+		if typed.Name == scriptElementName {
+			p.collectScriptSource(attributes)
+		}
+	case *parser.ScriptElement:
+		p.collectScriptSource(FlattenAttributes(typed.Attributes))
+	}
+}
+
+func (p *Project) collectIDs(attributes []StaticAttribute) {
+	for _, attribute := range attributes {
+		if attribute.Name == idAttribute && attribute.HasStaticValue {
+			p.ids[attribute.Value] = true
+		}
+	}
+}
+
+func (p *Project) collectScriptSource(attributes []StaticAttribute) {
+	for _, attribute := range attributes {
+		if attribute.Name != sourceAttribute {
+			continue
 		}
 
-		for _, attribute := range StaticAttributes(element) {
-			if attribute.Name == idAttribute && attribute.HasStaticValue {
-				ids[attribute.Value] = true
-			}
+		switch {
+		case attribute.HasStaticValue:
+			p.scripts = append(p.scripts, attribute.Value)
+		case attribute.HasExpression:
+			p.scripts = append(p.scripts, attribute.Expression)
 		}
-	})
+	}
 }

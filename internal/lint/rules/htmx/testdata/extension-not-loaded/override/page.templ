@@ -1,0 +1,9 @@
+package fixture
+
+templ Page() {
+	<script src="https://unpkg.com/htmx.org@4/dist/htmx.js"></script>
+	<script src="https://unpkg.com/htmx.org@4/dist/ext/hx-sse.js"></script>
+	<div hx-ws:connect="/ws"></div>
+	// want "htmx/extension-not-loaded"
+	<div hx-sse:connect="/events"></div>
+}

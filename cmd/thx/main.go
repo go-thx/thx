@@ -8,7 +8,7 @@ import (
 
 const usage = `usage:
   thx generate routes [-o <output-dir>] [<package-pattern>]
-  thx lint [-format text|json] [-disable rule,...] [<pattern> ...]`
+  thx lint [-format text|json] [-disable rule,...] [-ext name,...] [<pattern> ...]`
 
 const (
 	exitFailure = 1

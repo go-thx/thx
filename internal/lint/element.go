@@ -54,7 +54,14 @@ func StaticAttributeOf(attribute parser.Attribute) (StaticAttribute, bool) {
 // StaticAttributes returns every statically named attribute of the element,
 // including those inside both branches of conditional attribute blocks.
 func StaticAttributes(element *parser.Element) []StaticAttribute {
-	return collectStatic(element.Attributes, nil)
+	return FlattenAttributes(element.Attributes)
+}
+
+// FlattenAttributes returns every statically named attribute of a list,
+// including those inside both branches of conditional attribute blocks. It
+// serves nodes other than *parser.Element, such as <script> elements.
+func FlattenAttributes(attributes []parser.Attribute) []StaticAttribute {
+	return collectStatic(attributes, nil)
 }
 
 func collectStatic(attributes []parser.Attribute, collected []StaticAttribute) []StaticAttribute {
