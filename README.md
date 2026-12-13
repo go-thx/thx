@@ -321,6 +321,31 @@ All checks are static: dynamic values, spread attributes and fields rendered by 
 <img src={ src }/>
 ```
 
+## Debugging
+
+`WithDebug` shows how thx handled a request in the browser's network panel. Wire it to your own config flag. thx never turns it on by itself:
+
+```go
+thx.New(
+    thx.WithDebug(cfg.Debug,
+        app.Routes(),
+    ),
+)
+```
+
+| Header | Example | Shows |
+|---|---|---|
+| `X-Thx-Route` | `GET /users/{id}` | the route that matched, with all `WithPath` prefixes |
+| `X-Thx-Render` | `partial (htmx)` | why the layouts were or were not applied: `full`, `full (boosted)`, `full (history-restore)`, `partial (htmx)` or `partial` (from `thx.Partial`) |
+| `X-Thx-Layouts` | `2` | how many layouts wrap the component |
+| `X-Thx-Cache` | `hit` | how a `CachedPartial` answered: `hit`, `miss`, `stale` or `error` |
+| `X-Thx-Decode-Error` | `decode form into web.LoginInput: thx: unknown key "csrf_token"` | why the query or body was rejected |
+| `Server-Timing` | `decode;dur=0.04, handler;dur=3.12, render;dur=0.87` | time per phase, shown in the browser's timing tab |
+
+A request that fails to decode also gets the reason as a plain-text body, unless `HandleInternalError` renders an error page, which always takes precedence.
+
+Debug routes buffer their response so the headers can describe the finished render, so nothing streams to the client until the handler is done. SSE and WebSocket routes keep streaming and only get `X-Thx-Route`. The headers expose route patterns and type names, so keep debug off in production.
+
 ## Recipes and patterns
 
 Common interaction patterns for use with thx. These are application-level patterns, not framework features.

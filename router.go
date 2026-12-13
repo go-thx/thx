@@ -2,6 +2,7 @@ package thx
 
 import (
 	"net/http"
+	urlpath "path"
 )
 
 // Route is the building block for defining HTTP routes.
@@ -18,8 +19,10 @@ type Router struct {
 	Mux *http.ServeMux
 
 	path            string
+	mountPath       string
 	layouts         []Layout
 	flashOOB        *flashOOBConfig
+	debug           bool
 	middleware      func(http.Handler) http.Handler
 	errorHandler    func(Context, http.ResponseWriter, *http.Request, error)
 	notFoundHandler func(http.ResponseWriter, *http.Request)
@@ -49,4 +52,28 @@ func New(routes ...Route) http.Handler {
 	}
 
 	return handler
+}
+
+// scope returns a child router on the same mux that inherits every setting
+// of r. Scope wrappers adjust the copy and apply their routes to it.
+func (r *Router) scope() *Router {
+	inner := *r
+
+	return &inner
+}
+
+// adopt takes over the error handlers and middleware a child scope
+// registered, so they keep applying to routes declared after the scope.
+func (r *Router) adopt(inner *Router) {
+	r.errorHandler = inner.errorHandler
+	if inner.notFoundHandler != nil {
+		r.notFoundHandler = inner.notFoundHandler
+	}
+	r.middleware = inner.middleware
+}
+
+// fullPath returns the path of a route as the client requests it, including
+// the prefixes of every enclosing WithPath.
+func (r *Router) fullPath(path string) string {
+	return urlpath.Join("/", r.mountPath, r.path, path)
 }

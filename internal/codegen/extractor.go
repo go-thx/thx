@@ -232,8 +232,8 @@ func (e *extractor) extractCall(pkg *packages.Package, call *ast.CallExpr, tree 
 	case fnPkg == authPkgPath && fnName == "WithGuard":
 		e.extractWithGuard(pkg, call, tree)
 
-	case fnPkg == thxPkgPath && (fnName == "WithLayout" || fnName == "WithMiddleware"):
-		e.extractTransparent(pkg, call, tree)
+	case fnPkg == thxPkgPath && isScopeWrapper(fnName):
+		e.extractTransparent(pkg, call, tree, scopeWrappers[fnName])
 
 	case fnPkg == thxPkgPath && fnName == "Static":
 		if err := e.extractStatic(pkg, call, tree); err != nil {
@@ -408,10 +408,29 @@ func (e *extractor) resolveGroupName(pkg *packages.Package, expr ast.Expr) strin
 	return titleCase(named.Obj().Pkg().Name())
 }
 
+// scopeWrappers maps the thx wrappers that scope routes without creating a
+// route group to the index of their first route argument.
+var scopeWrappers = map[string]int{
+	"WithLayout":     1,
+	"WithMiddleware": 1,
+	"WithDebug":      1,
+	"WithFlashOOB":   3,
+}
+
+func isScopeWrapper(fnName string) bool {
+	_, isWrapper := scopeWrappers[fnName]
+
+	return isWrapper
+}
+
 // extractTransparent extracts routes from wrappers like WithLayout and WithMiddleware
 // that don't create a new route group.
-func (e *extractor) extractTransparent(pkg *packages.Package, call *ast.CallExpr, tree *RouteTree) {
-	for _, arg := range call.Args[1:] {
+func (e *extractor) extractTransparent(pkg *packages.Package, call *ast.CallExpr, tree *RouteTree, firstRouteArg int) {
+	if len(call.Args) <= firstRouteArg {
+		return
+	}
+
+	for _, arg := range call.Args[firstRouteArg:] {
 		e.extractExpr(pkg, arg, tree)
 	}
 }

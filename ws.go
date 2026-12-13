@@ -46,6 +46,7 @@ func (r *wsRoute[Q]) Apply(router *Router) {
 		ctx := internal.NewContext(req, res)
 
 		defer handlePanic(ctx, path, router, res, req)
+		setDebugRoute(router, res, http.MethodGet, r.path)
 
 		queryData, ok := decodeQuery[Q](ctx, req, res, router)
 		if !ok {

@@ -207,6 +207,7 @@ func CachedPartial(
 		stale, ok := entries[key]
 		mu.RUnlock()
 		if ok && time.Now().Before(stale.expires) {
+			debugTraceFrom(ctx).recordCache(cacheHit)
 			return newResult(ctx, stale.body)
 		}
 
@@ -241,11 +242,14 @@ func CachedPartial(
 		if err != nil {
 			// Keep serving stale bytes if we have them; nothing is cached.
 			if ok {
+				debugTraceFrom(ctx).recordCache(cacheStale)
 				return newResult(ctx, stale.body)
 			}
+			debugTraceFrom(ctx).recordCache(cacheError)
 			return &errorResult{err: err}
 		}
 
+		debugTraceFrom(ctx).recordCache(cacheMiss)
 		return newResult(ctx, body.([]byte))
 	}
 }
