@@ -30,18 +30,9 @@ func runGenerateRoutes(args []string) error {
 		return fmt.Errorf("failed to get working directory: %w", err)
 	}
 
-	pkgs, err := codegen.LoadPackages(cwd, pattern)
+	tree, err := loadRouteTree(cwd, pattern)
 	if err != nil {
-		return fmt.Errorf("failed to load packages: %w", err)
-	}
-
-	if len(pkgs) == 0 {
-		return errors.New("no packages importing thx found")
-	}
-
-	tree, err := codegen.Extract(pkgs)
-	if err != nil {
-		return fmt.Errorf("failed to extract routes: %w", err)
+		return err
 	}
 
 	pkgName := filepath.Base(*outputDir)
@@ -76,4 +67,24 @@ func runGenerateRoutes(args []string) error {
 	fmt.Printf("Generated routes in %s\n", *outputDir)
 
 	return nil
+}
+
+// loadRouteTree extracts the routes declared by the packages matching
+// pattern, relative to dir.
+func loadRouteTree(dir, pattern string) (*codegen.RouteTree, error) {
+	pkgs, err := codegen.LoadPackages(dir, pattern)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load packages: %w", err)
+	}
+
+	if len(pkgs) == 0 {
+		return nil, errors.New("no packages importing thx found")
+	}
+
+	tree, err := codegen.Extract(pkgs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to extract routes: %w", err)
+	}
+
+	return tree, nil
 }

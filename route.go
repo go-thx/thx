@@ -65,8 +65,9 @@ func newQueryDecoder() *decoder {
 
 // handleBadRequest reports a failed request decode and delegates to the
 // router's error handler. A malformed request is the client's fault (400), an
-// undecodable target struct is the handler's (500).
-func handleBadRequest(ctx Context, err error, req *http.Request, res http.ResponseWriter, router *Router) {
+// undecodable target struct is the handler's (500). target names what was
+// decoded into which type, for the debug output.
+func handleBadRequest(ctx Context, err error, target string, req *http.Request, res http.ResponseWriter, router *Router) {
 	status := http.StatusBadRequest
 	if errors.Is(err, ErrInvalidTarget) {
 		status = http.StatusInternalServerError
@@ -83,11 +84,34 @@ func handleBadRequest(ctx Context, err error, req *http.Request, res http.Respon
 		)
 	}
 
+	if router.debug {
+		message := decodeErrorMessage(target, err)
+		debugTraceFrom(ctx).recordDecodeError(message)
+
+		if router.errorHandler == nil {
+			writeDecodeErrorBody(res, status, message)
+			return
+		}
+	}
+
 	res.WriteHeader(status)
 
 	if router.errorHandler != nil {
 		router.errorHandler(ctx, res, req, err)
 	}
+}
+
+// writeDecodeErrorBody answers a failed decode on a debug route that has no
+// error page with the reason, instead of an empty body.
+func writeDecodeErrorBody(res http.ResponseWriter, status int, message string) {
+	res.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	res.WriteHeader(status)
+	_, _ = fmt.Fprintln(res, message)
+}
+
+// decodeTarget names what a decode reads into, e.g. "form into web.LoginInput".
+func decodeTarget[T any](source string) string {
+	return source + " into " + reflect.TypeFor[T]().String()
 }
 
 // decodeQuery decodes URL query parameters into the typed struct Q.
@@ -112,7 +136,7 @@ func decodeQuery[Q any](ctx Context, req *http.Request, res http.ResponseWriter,
 	}
 
 	if err := queryDecoder.decode(&queryData, query); err != nil {
-		handleBadRequest(ctx, err, req, res, router)
+		handleBadRequest(ctx, err, decodeTarget[Q]("query"), req, res, router)
 		return queryData, false
 	}
 
@@ -159,7 +183,7 @@ func decodeForm[I any](ctx Context, req *http.Request, res http.ResponseWriter, 
 	ct := req.Header.Get("Content-Type")
 	if ct == "application/json" || strings.HasPrefix(ct, "application/json;") {
 		if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
-			handleBadRequest(ctx, err, req, res, router)
+			handleBadRequest(ctx, err, decodeTarget[I]("JSON body"), req, res, router)
 			return in, false
 		}
 
@@ -168,18 +192,18 @@ func decodeForm[I any](ctx Context, req *http.Request, res http.ResponseWriter, 
 
 	if strings.HasPrefix(ct, "multipart/form-data") {
 		if err := req.ParseMultipartForm(32 << 20); err != nil {
-			handleBadRequest(ctx, err, req, res, router)
+			handleBadRequest(ctx, err, decodeTarget[I]("form"), req, res, router)
 			return in, false
 		}
 	} else {
 		if err := req.ParseForm(); err != nil {
-			handleBadRequest(ctx, err, req, res, router)
+			handleBadRequest(ctx, err, decodeTarget[I]("form"), req, res, router)
 			return in, false
 		}
 	}
 
 	if err := formDecoder.decode(&in, req.PostForm); err != nil {
-		handleBadRequest(ctx, err, req, res, router)
+		handleBadRequest(ctx, err, decodeTarget[I]("form"), req, res, router)
 		return in, false
 	}
 
@@ -190,10 +214,14 @@ func decodeForm[I any](ctx Context, req *http.Request, res http.ResponseWriter, 
 // opted out via WithoutLayouts — except on HTMX history restore, where
 // the full page is always rendered to avoid restoring a bare fragment.
 func applyLayouts(ctx internal.Context, comp templ.Component, layouts []Layout) templ.Component {
-	hx := ctx.HTMX()
-	if ctx.IsWithoutLayouts() && (!hx.IsRequest() || !hx.IsHistoryRestoreRequest()) {
+	mode := renderModeOf(ctx)
+	if mode.isPartial() {
+		debugTraceFrom(ctx).recordRender(mode, 0)
 		return comp
 	}
+
+	debugTraceFrom(ctx).recordRender(mode, len(layouts))
+
 	for _, layout := range layouts {
 		comp = layout(comp)
 	}
@@ -210,6 +238,18 @@ func writeResult(res http.ResponseWriter, result Result) {
 	}
 }
 
+// respond runs the handler and writes its result, timing both for debug
+// routes. Everything before it counts as decoding.
+func respond(res http.ResponseWriter, trace *debugTrace, handle func() Result) {
+	trace.endPhase(phaseDecode)
+
+	result := handle()
+	trace.endPhase(phaseHandler)
+
+	writeResult(res, result)
+	trace.endPhase(phaseRender)
+}
+
 // Apply registers the route on the router's mux with query/form decoding,
 // HTMX partial rendering, layout application, and panic recovery.
 func (r *route[Q, I]) Apply(router *Router) {
@@ -221,52 +261,80 @@ func (r *route[Q, I]) Apply(router *Router) {
 	}
 
 	router.Mux.HandleFunc(r.method+" "+path, func(res http.ResponseWriter, req *http.Request) {
-		// One context per request: the decoders, the handler, and both error
-		// paths share it, so values set along the way (flash consumption, auth)
-		// stay visible to the error page.
-		ctx := internal.NewContext(req, res)
-		ctx.SetValue(layoutsKey{}, router.layouts)
-		if router.flashOOB != nil {
-			ctx.SetValue(flashOOBKey{}, router.flashOOB)
+		if !router.debug {
+			r.serve(router, path, res, req, nil)
+			return
 		}
 
-		defer handlePanic(ctx, path, router, res, req)
-		defer func() {
-			if req.MultipartForm != nil {
-				if err := req.MultipartForm.RemoveAll(); err != nil {
-					slog.ErrorContext(req.Context(), "Failed to remove multipart temp files.",
-						"path", path,
-						"error", err,
-					)
-				}
+		trace := newDebugTrace(r.method + " " + router.fullPath(r.path))
+		buffered := newBufferedResponse(res)
+
+		r.serve(router, path, buffered, req, trace)
+
+		if err := buffered.flush(trace); err != nil {
+			slog.ErrorContext(req.Context(), "Failed to write debug response.",
+				"path", path,
+				"error", err,
+			)
+		}
+	})
+}
+
+// serve handles one request: decoding, the handler, and rendering its
+// result. trace is nil unless the route is in a WithDebug scope.
+func (r *route[Q, I]) serve(router *Router, path string, res http.ResponseWriter, req *http.Request, trace *debugTrace) {
+	// One context per request: the decoders, the handler, and both error
+	// paths share it, so values set along the way (flash consumption, auth)
+	// stay visible to the error page.
+	ctx := internal.NewContext(req, res)
+	ctx.SetValue(layoutsKey{}, router.layouts)
+	if router.flashOOB != nil {
+		ctx.SetValue(flashOOBKey{}, router.flashOOB)
+	}
+	if trace != nil {
+		ctx.SetValue(debugTraceKey{}, trace)
+	}
+
+	defer handlePanic(ctx, path, router, res, req)
+	defer func() {
+		if req.MultipartForm != nil {
+			if err := req.MultipartForm.RemoveAll(); err != nil {
+				slog.ErrorContext(req.Context(), "Failed to remove multipart temp files.",
+					"path", path,
+					"error", err,
+				)
 			}
-		}()
-
-		queryData, ok := decodeQuery[Q](ctx, req, res, router)
-		if !ok {
-			return
 		}
+	}()
 
-		htmx := ctx.HTMX()
-		if htmx.IsRequest() {
-			res.Header().Add("Vary", "HX-Request, HX-Request-Type")
+	queryData, ok := decodeQuery[Q](ctx, req, res, router)
+	if !ok {
+		return
+	}
 
-			if htmx.IsPartial() {
-				ctx.WithoutLayouts()
-			}
+	htmx := ctx.HTMX()
+	if htmx.IsRequest() {
+		res.Header().Add("Vary", "HX-Request, HX-Request-Type")
+
+		if htmx.IsPartial() {
+			ctx.WithoutLayouts()
 		}
+	}
 
-		if r.getHandler != nil {
-			writeResult(res, r.getHandler(ctx, queryData))
-			return
-		}
+	if r.getHandler != nil {
+		respond(res, trace, func() Result {
+			return r.getHandler(ctx, queryData)
+		})
+		return
+	}
 
-		in, ok := decodeForm[I](ctx, req, res, router)
-		if !ok {
-			return
-		}
+	in, ok := decodeForm[I](ctx, req, res, router)
+	if !ok {
+		return
+	}
 
-		writeResult(res, r.handler(ctx, queryData, in))
+	respond(res, trace, func() Result {
+		return r.handler(ctx, queryData, in)
 	})
 }
 
@@ -323,19 +391,20 @@ func Chain(mws ...func(http.Handler) http.Handler) func(http.Handler) http.Handl
 func WithPath(path string, routes ...Route) Routes {
 	return Routes{wrapper(func(r *Router) {
 		subMux := http.NewServeMux()
+		prefix := urlpath.Join(r.path, path)
 
 		subRouter := &Router{
 			Mux:          subMux,
+			mountPath:    urlpath.Join(r.mountPath, prefix),
 			layouts:      r.layouts,
 			flashOOB:     r.flashOOB,
+			debug:        r.debug,
 			errorHandler: r.errorHandler,
 		}
 
 		for _, route := range routes {
 			route.Apply(subRouter)
 		}
-
-		prefix := urlpath.Join(r.path, path)
 
 		inner := wrapMux(subMux, func() func(http.ResponseWriter, *http.Request) {
 			if subRouter.notFoundHandler != nil {
@@ -385,25 +454,14 @@ func WithPath(path string, routes ...Route) Routes {
 // rendered component. Layouts from parent scopes remain outermost.
 func WithLayout(layout Layout, routes ...Route) Routes {
 	return Routes{wrapper(func(r *Router) {
-		inner := &Router{
-			Mux:             r.Mux,
-			path:            r.path,
-			layouts:         append([]Layout{layout}, r.layouts...),
-			flashOOB:        r.flashOOB,
-			errorHandler:    r.errorHandler,
-			notFoundHandler: r.notFoundHandler,
-			middleware:      r.middleware,
-		}
+		inner := r.scope()
+		inner.layouts = append([]Layout{layout}, r.layouts...)
 
 		for _, route := range routes {
 			route.Apply(inner)
 		}
 
-		r.errorHandler = inner.errorHandler
-		if inner.notFoundHandler != nil {
-			r.notFoundHandler = inner.notFoundHandler
-		}
-		r.middleware = inner.middleware
+		r.adopt(inner)
 	})}
 }
 

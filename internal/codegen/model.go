@@ -36,6 +36,10 @@ type RouteEntry struct {
 	// methods that decode a request body, and nil when the input type is not
 	// a struct.
 	Form *KeySchema
+	// QueryType and InputType name the handler's decoded types, qualified by
+	// package name. InputType is empty for routes without a decoded body.
+	QueryType string
+	InputType string
 }
 
 // PathParam represents a named path parameter extracted from a route pattern.

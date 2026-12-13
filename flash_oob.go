@@ -34,25 +34,14 @@ func WithFlashOOB(selector string, strategy string, render FlashOOBRenderer, rou
 	cfg := &flashOOBConfig{selector: selector, strategy: strategy, render: render}
 
 	return Routes{wrapper(func(r *Router) {
-		inner := &Router{
-			Mux:             r.Mux,
-			path:            r.path,
-			layouts:         r.layouts,
-			flashOOB:        cfg,
-			errorHandler:    r.errorHandler,
-			notFoundHandler: r.notFoundHandler,
-			middleware:      r.middleware,
-		}
+		inner := r.scope()
+		inner.flashOOB = cfg
 
 		for _, route := range routes {
 			route.Apply(inner)
 		}
 
-		r.errorHandler = inner.errorHandler
-		if inner.notFoundHandler != nil {
-			r.notFoundHandler = inner.notFoundHandler
-		}
-		r.middleware = inner.middleware
+		r.adopt(inner)
 	})}
 }
 

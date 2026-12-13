@@ -8,6 +8,7 @@ import (
 
 const usage = `usage:
   thx generate routes [-o <output-dir>] [<package-pattern>]
+  thx routes [-format text|json] [<package-pattern>]
   thx lint [-format text|json] [-disable rule,...] [-ext name,...] [<pattern> ...]`
 
 const (
@@ -50,6 +51,8 @@ func run(command string, args []string) error {
 	switch {
 	case command == "generate" && len(args) > 0 && args[0] == "routes":
 		return runGenerateRoutes(args[1:])
+	case command == "routes":
+		return runRoutes(args)
 	case command == "lint":
 		return runLint(args)
 	default:

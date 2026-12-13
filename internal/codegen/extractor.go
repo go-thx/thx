@@ -232,8 +232,8 @@ func (e *extractor) extractCall(pkg *packages.Package, call *ast.CallExpr, tree 
 	case fnPkg == authPkgPath && fnName == "WithGuard":
 		e.extractWithGuard(pkg, call, tree)
 
-	case fnPkg == thxPkgPath && (fnName == "WithLayout" || fnName == "WithMiddleware"):
-		e.extractTransparent(pkg, call, tree)
+	case fnPkg == thxPkgPath && isScopeWrapper(fnName):
+		e.extractTransparent(pkg, call, tree, scopeWrappers[fnName])
 
 	case fnPkg == thxPkgPath && fnName == "Static":
 		if err := e.extractStatic(pkg, call, tree); err != nil {
@@ -287,7 +287,15 @@ func (e *extractor) extractRoute(pkg *packages.Package, call *ast.CallExpr, meth
 		PathParams: pathParams,
 	}
 
-	entry.Query, entry.Form = handlerKeySchemas(pkg, call.Args[1], method)
+	queryType, inputType := handlerParamTypes(pkg, call.Args[1], method)
+	if queryType != nil {
+		entry.Query = KeySchemaOf(queryType)
+		entry.QueryType = packageQualifiedName(queryType)
+	}
+	if inputType != nil {
+		entry.Form = KeySchemaOf(inputType)
+		entry.InputType = packageQualifiedName(inputType)
+	}
 
 	return entry
 }
@@ -408,10 +416,29 @@ func (e *extractor) resolveGroupName(pkg *packages.Package, expr ast.Expr) strin
 	return titleCase(named.Obj().Pkg().Name())
 }
 
+// scopeWrappers maps the thx wrappers that scope routes without creating a
+// route group to the index of their first route argument.
+var scopeWrappers = map[string]int{
+	"WithLayout":     1,
+	"WithMiddleware": 1,
+	"WithDebug":      1,
+	"WithFlashOOB":   3,
+}
+
+func isScopeWrapper(fnName string) bool {
+	_, isWrapper := scopeWrappers[fnName]
+
+	return isWrapper
+}
+
 // extractTransparent extracts routes from wrappers like WithLayout and WithMiddleware
 // that don't create a new route group.
-func (e *extractor) extractTransparent(pkg *packages.Package, call *ast.CallExpr, tree *RouteTree) {
-	for _, arg := range call.Args[1:] {
+func (e *extractor) extractTransparent(pkg *packages.Package, call *ast.CallExpr, tree *RouteTree, firstRouteArg int) {
+	if len(call.Args) <= firstRouteArg {
+		return
+	}
+
+	for _, arg := range call.Args[firstRouteArg:] {
 		e.extractExpr(pkg, arg, tree)
 	}
 }
@@ -476,11 +503,11 @@ func (e *extractor) followRoutesCall(pkg *packages.Package, call *ast.CallExpr, 
 // bodyMethods are the methods whose handlers decode a request body.
 var bodyMethods = []string{"POST", "PUT", "PATCH", "DELETE"}
 
-// handlerKeySchemas reads the decoded types from the handler as passed to the
+// handlerParamTypes reads the decoded types from the handler as passed to the
 // route function, before any auth wrapper is unwrapped: func(Context, Q) for
 // GET, func(Context, Q, I) for body methods, and func(Context, Q, stream) for
-// SSE and WS.
-func handlerKeySchemas(pkg *packages.Package, handler ast.Expr, method string) (query, form *KeySchema) {
+// SSE and WS. The input type is nil for routes without a decoded body.
+func handlerParamTypes(pkg *packages.Package, handler ast.Expr, method string) (query, input types.Type) {
 	handlerType := pkg.TypesInfo.TypeOf(handler)
 	if handlerType == nil {
 		return nil, nil
@@ -491,13 +518,21 @@ func handlerKeySchemas(pkg *packages.Package, handler ast.Expr, method string) (
 		return nil, nil
 	}
 
-	query = KeySchemaOf(signature.Params().At(1).Type())
+	query = signature.Params().At(1).Type()
 
 	if slices.Contains(bodyMethods, method) && signature.Params().Len() >= 3 {
-		form = KeySchemaOf(signature.Params().At(2).Type())
+		input = signature.Params().At(2).Type()
 	}
 
-	return query, form
+	return query, input
+}
+
+// packageQualifiedName names a type the way it reads in source, qualified by
+// package name: "web.LoginInput", "struct{}".
+func packageQualifiedName(typ types.Type) string {
+	return types.TypeString(typ, func(pkg *types.Package) string {
+		return pkg.Name()
+	})
 }
 
 // extractStatic extracts a static asset group from a thx.Static call,

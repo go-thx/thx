@@ -45,6 +45,7 @@ func (r *sseRoute[Q]) Apply(router *Router) {
 		ctx := internal.NewContext(req, res)
 
 		defer handlePanic(ctx, path, router, res, req)
+		setDebugRoute(router, res, http.MethodGet, r.path)
 
 		flusher, ok := res.(http.Flusher)
 		if !ok {
