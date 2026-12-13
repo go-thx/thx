@@ -28,9 +28,6 @@ type Diagnostic struct {
 	Range    parser.Range
 }
 
-// Reporter receives diagnostics produced by a rule.
-type Reporter func(Diagnostic)
-
 // Rule inspects a single AST node and reports any violations.
 //
 // The engine calls Check for every node in the tree, so a rule only needs to
@@ -38,5 +35,19 @@ type Reporter func(Diagnostic)
 // Diagnostic.Rule from Name, so rules do not need to set it.
 type Rule interface {
 	Name() string
-	Check(node parser.Node, report Reporter)
+	Check(pass *Pass, node parser.Node)
+}
+
+// Pass carries one rule's run over one file: the file context and the sink
+// for its diagnostics.
+type Pass struct {
+	File   *File
+	rule   Rule
+	report func(Diagnostic)
+}
+
+// Report records a diagnostic for the rule.
+func (p *Pass) Report(diagnostic Diagnostic) {
+	diagnostic.Rule = p.rule.Name()
+	p.report(diagnostic)
 }

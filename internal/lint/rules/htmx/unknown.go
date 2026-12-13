@@ -19,14 +19,14 @@ func (UnknownAttr) Name() string {
 	return "htmx/unknown-attr"
 }
 
-func (UnknownAttr) Check(node parser.Node, report lint.Reporter) {
+func (UnknownAttr) Check(pass *lint.Pass, node parser.Node) {
 	element, isElement := node.(*parser.Element)
 	if !isElement {
 		return
 	}
 
 	for _, attribute := range lint.StaticAttributes(element) {
-		base, isHtmx := baseName(attribute)
+		base, isHtmx := BaseName(attribute)
 		if !isHtmx || isKnownName(base) {
 			continue
 		}
@@ -35,7 +35,7 @@ func (UnknownAttr) Check(node parser.Node, report lint.Reporter) {
 			continue
 		}
 
-		report(lint.Diagnostic{
+		pass.Report(lint.Diagnostic{
 			Message:  unknownAttrMessage(attribute.Name, base),
 			Severity: lint.SeverityError,
 			Range:    attribute.NameRange,

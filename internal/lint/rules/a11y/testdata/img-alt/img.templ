@@ -6,5 +6,6 @@ templ Images(attrs templ.Attributes, hasCaption bool) {
 	<img src="/hero.png" alt="Hero banner"/>
 	<img src="/divider.png" alt=""/>
 	<img src="/spread.png" { attrs... }/>
+	<img src="/branch-spread.png" if hasCaption { { attrs... } }/>
 	<img src="/maybe.png" if hasCaption { alt="Caption" } else { alt="" }/>
 }

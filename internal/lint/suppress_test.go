@@ -17,9 +17,9 @@ func (r everyElement) Name() string {
 	return r.name
 }
 
-func (r everyElement) Check(node parser.Node, report Reporter) {
+func (r everyElement) Check(pass *Pass, node parser.Node) {
 	if element, isElement := node.(*parser.Element); isElement {
-		report(Diagnostic{Message: element.Name, Range: element.NameRange})
+		pass.Report(Diagnostic{Message: element.Name, Range: element.NameRange})
 	}
 }
 
@@ -44,7 +44,8 @@ templ Page() {
 		t.Fatalf("parse fixture: %v", err)
 	}
 
-	diagnostics := New(everyElement{name: "first"}, everyElement{name: "second"}).Run(templateFile)
+	engine := New(everyElement{name: "first"}, everyElement{name: "second"})
+	diagnostics := engine.Run(&File{Path: "page.templ", Template: templateFile})
 
 	var got []string
 	for _, diagnostic := range diagnostics {

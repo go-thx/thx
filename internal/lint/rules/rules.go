@@ -6,6 +6,7 @@ import (
 	"github.com/go-thx/thx/internal/lint/rules/a11y"
 	"github.com/go-thx/thx/internal/lint/rules/html"
 	"github.com/go-thx/thx/internal/lint/rules/htmx"
+	"github.com/go-thx/thx/internal/lint/rules/thx"
 )
 
 // All returns every built-in rule.
@@ -19,5 +20,8 @@ func All() []lint.Rule {
 		htmx.UnknownAttr{},
 		htmx.RemovedAttr{},
 		htmx.SwapSyntax{},
+		thx.VerbMismatch{},
+		thx.LiteralRoute{},
+		thx.UnknownRoute{},
 	}
 }

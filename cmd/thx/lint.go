@@ -34,7 +34,9 @@ func runLint(args []string) error {
 		return setupError{err: fmt.Errorf("collect templ files: %w", err)}
 	}
 
-	results, hasParseFailure := lintFiles(lint.New(options.rules...), files)
+	engine := lint.New(options.rules...)
+	results, hasParseFailure := lintFiles(engine, files)
+	printNotices(engine)
 
 	if err := lint.Print(os.Stdout, options.format, results); err != nil {
 		return fmt.Errorf("print diagnostics: %w", err)
@@ -90,6 +92,14 @@ func lintFiles(engine *lint.Engine, files []string) (results []lint.FileDiagnost
 	}
 
 	return results, hasParseFailure
+}
+
+// printNotices reports to stderr why route checks were skipped. Notices do
+// not fail the run: the remaining rules still checked every file.
+func printNotices(engine *lint.Engine) {
+	for _, notice := range engine.Notices() {
+		fmt.Fprintf(os.Stderr, "notice: %v\n", notice)
+	}
 }
 
 func splitList(value string) []string {

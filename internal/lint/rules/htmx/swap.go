@@ -73,14 +73,14 @@ func (SwapSyntax) Name() string {
 	return "htmx/swap-syntax"
 }
 
-func (SwapSyntax) Check(node parser.Node, report lint.Reporter) {
+func (SwapSyntax) Check(pass *lint.Pass, node parser.Node) {
 	element, isElement := node.(*parser.Element)
 	if !isElement {
 		return
 	}
 
 	for _, attribute := range lint.StaticAttributes(element) {
-		base, isHtmx := baseName(attribute)
+		base, isHtmx := BaseName(attribute)
 		if !isHtmx || !attribute.HasStaticValue {
 			continue
 		}
@@ -94,7 +94,7 @@ func (SwapSyntax) Check(node parser.Node, report lint.Reporter) {
 		}
 
 		for _, problem := range problems {
-			report(lint.Diagnostic{
+			pass.Report(lint.Diagnostic{
 				Message:  fmt.Sprintf("%s: %s", base, problem),
 				Severity: lint.SeverityError,
 				Range:    attribute.ValueRange,

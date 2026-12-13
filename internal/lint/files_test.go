@@ -63,6 +63,22 @@ func TestCollectFiles(t *testing.T) {
 	}
 }
 
+func TestCollectFilesDeduplicatesSpellings(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, "top.templ", "pages/page.templ")
+	t.Chdir(root)
+
+	files, err := CollectFiles([]string{"./top.templ", "pages/../top.templ", "./..."})
+	if err != nil {
+		t.Fatalf("collect files: %v", err)
+	}
+
+	want := []string{"./top.templ", filepath.Join("pages", "page.templ")}
+	if !slices.Equal(files, want) {
+		t.Errorf("got %v, want %v", files, want)
+	}
+}
+
 func TestCollectFilesMissingPath(t *testing.T) {
 	_, err := CollectFiles([]string{filepath.Join(t.TempDir(), "missing")})
 	if err == nil {

@@ -43,7 +43,7 @@ var removedAttributes = map[string]removal{
 // attributes by base name and legacy extension attributes verbatim.
 func lookupRemoval(attribute lint.StaticAttribute) (removal, bool) {
 	name := attribute.Name
-	if base, isHtmx := baseName(attribute); isHtmx {
+	if base, isHtmx := BaseName(attribute); isHtmx {
 		name = base
 	}
 
@@ -59,7 +59,7 @@ func (RemovedAttr) Name() string {
 	return "htmx/removed-attr"
 }
 
-func (RemovedAttr) Check(node parser.Node, report lint.Reporter) {
+func (RemovedAttr) Check(pass *lint.Pass, node parser.Node) {
 	element, isElement := node.(*parser.Element)
 	if !isElement {
 		return
@@ -71,7 +71,7 @@ func (RemovedAttr) Check(node parser.Node, report lint.Reporter) {
 			continue
 		}
 
-		report(lint.Diagnostic{
+		pass.Report(lint.Diagnostic{
 			Message:  fmt.Sprintf("%s is %s in htmx 4: %s", attribute.Name, removalVerb(entry.severity), entry.hint),
 			Severity: entry.severity,
 			Range:    attribute.NameRange,

@@ -17,6 +17,11 @@ type StaticAttribute struct {
 	Value          string
 	ValueRange     parser.Range
 	HasStaticValue bool
+	// Expression is the Go source of a { ... } value, set when HasExpression
+	// is.
+	Expression      string
+	ExpressionRange parser.Range
+	HasExpression   bool
 }
 
 // StaticAttributeOf converts a single attribute. It reports false for
@@ -33,7 +38,12 @@ func StaticAttributeOf(attribute parser.Attribute) (StaticAttribute, bool) {
 	case *parser.BoolConstantAttribute:
 		return staticFromKey(typed.Key)
 	case *parser.ExpressionAttribute:
-		return staticFromKey(typed.Key)
+		static, ok := staticFromKey(typed.Key)
+		static.Expression = typed.Expression.Value
+		static.ExpressionRange = typed.Expression.Range
+		static.HasExpression = true
+
+		return static, ok
 	case *parser.BoolExpressionAttribute:
 		return staticFromKey(typed.Key)
 	default:
@@ -91,10 +101,20 @@ func HasAttr(element *parser.Element, name string) bool {
 // HasSpread reports whether the element uses {...spread} attributes, which may
 // supply attributes we cannot see statically. Rules use this to stay quiet
 // rather than emit false positives.
+// A spread in either branch of a conditional block counts.
 func HasSpread(element *parser.Element) bool {
-	for _, attribute := range element.Attributes {
-		if _, isSpread := attribute.(*parser.SpreadAttributes); isSpread {
+	return containsSpread(element.Attributes)
+}
+
+func containsSpread(attributes []parser.Attribute) bool {
+	for _, attribute := range attributes {
+		switch typed := attribute.(type) {
+		case *parser.SpreadAttributes:
 			return true
+		case *parser.ConditionalAttribute:
+			if containsSpread(typed.Then) || containsSpread(typed.Else) {
+				return true
+			}
 		}
 	}
 

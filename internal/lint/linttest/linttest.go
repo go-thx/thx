@@ -58,8 +58,17 @@ func checkFile(t *testing.T, engine *lint.Engine, file string) {
 		t.Fatalf("parse %s: %v", file, err)
 	}
 
+	result, err := engine.RunFile(file)
+	if err != nil {
+		t.Fatalf("lint %s: %v", file, err)
+	}
+
+	for _, notice := range engine.Notices() {
+		t.Errorf("notice: %v", notice)
+	}
+
 	want := expectedRules(templateFile)
-	got := reportedRules(engine.Run(templateFile))
+	got := reportedRules(result.Diags)
 
 	for _, line := range sortedLines(want, got) {
 		slices.Sort(want[line])

@@ -1,0 +1,40 @@
+package fixture
+
+import "fixture.test/gen/routes"
+
+templ Verbs(id string, other string) {
+	<form hx-post={ routes.Public().PostLogin().Path() }></form>
+	// want "thx/verb-mismatch"
+	<form hx-post={ routes.Public().GetLogin().Path() }></form>
+	<a href={ templ.URL(routes.Private().GetUser(id).Query("tab", "a").Path()) }>User</a>
+	// want "thx/verb-mismatch"
+	<a href={ templ.SafeURL(routes.Public().PostLogin().String()) }>Login</a>
+	<div hx-get={ routes.Private().Events().Path() }></div>
+	<div hx-sse:connect={ routes.Private().Events().Path() }></div>
+	// want "thx/verb-mismatch"
+	<div hx-sse:connect={ routes.Private().Ws().Path() }></div>
+	// want "thx/verb-mismatch"
+	<div hx-get={ routes.Private().Ws().Path() }></div>
+	<div hx-ws:connect={ routes.Private().Ws().Path() }></div>
+	<button type="button" hx-delete={ routes.Private().Admin().DeleteUser(id).Path() }></button>
+	<button type="button" hx-action={ routes.Public().PostLogin().Path() } hx-method="post"></button>
+	// want "thx/verb-mismatch"
+	<button type="button" hx-action={ routes.Public().PostLogin().Path() }></button>
+	<form action={ routes.Public().PostLogin().Path() } method="post"></form>
+	// want "thx/verb-mismatch"
+	<form action={ routes.Public().PostLogin().Path() }></form>
+	<form action={ routes.Public().PostLogin().Path() } method="dialog"></form>
+	// want "thx/verb-mismatch"
+	<form action={ routes.Private().Events().Path() }></form>
+	// want "thx/verb-mismatch"
+	<form action={ routes.Private().Admin().DeleteUser("1").Path() } method="delete"></form>
+	<form action={ routes.Public().GetLogin().Path() } method="put"></form>
+	<div hx-post={ other }></div>
+	<div hx-post={ templ.URL(other) }></div>
+	<div hx-post={ routes.Public().Unknown().Path() }></div>
+	// want "thx/verb-mismatch"
+	<div hx-post="/public/logout"></div>
+	<div data-hx-post={ routes.Public().PostLogin().Path() }></div>
+	// want "thx/verb-mismatch"
+	<div data-hx-post={ routes.Public().GetLogin().Path() }></div>
+}

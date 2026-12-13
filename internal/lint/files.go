@@ -116,13 +116,26 @@ func (c *fileCollector) addTree(root string) error {
 	return nil
 }
 
+// add records path once, however it was spelled: "./a.templ" from an explicit
+// argument and "a.templ" from a walk are the same file. The first spelling is
+// kept for reporting.
 func (c *fileCollector) add(path string) {
-	if c.seen[path] {
+	identity := fileIdentity(path)
+	if c.seen[identity] {
 		return
 	}
 
-	c.seen[path] = true
+	c.seen[identity] = true
 	c.files = append(c.files, path)
+}
+
+func fileIdentity(path string) string {
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return filepath.Clean(path)
+	}
+
+	return absolutePath
 }
 
 func isTemplFile(entry fs.DirEntry) bool {

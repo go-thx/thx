@@ -64,10 +64,10 @@ func buildKnownAttributes() map[string]bool {
 	return known
 }
 
-// baseName reduces an attribute name to the form htmx looks up: the data-
+// BaseName reduces an attribute name to the form htmx looks up: the data-
 // prefix and inheritance suffixes removed, e.g. "hx-swap" for
 // data-hx-swap:inherited. It reports false for non-htmx attributes.
-func baseName(attribute lint.StaticAttribute) (string, bool) {
+func BaseName(attribute lint.StaticAttribute) (string, bool) {
 	name := attribute.Name
 	if rest, hasDataPrefix := strings.CutPrefix(name, dataAttributePrefix); hasDataPrefix {
 		name = attributePrefix + rest

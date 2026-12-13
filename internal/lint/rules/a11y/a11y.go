@@ -18,7 +18,7 @@ type requiredAttr struct {
 // check reports when node is the described element and lacks the attribute.
 // Elements with spread attributes are skipped, since the attribute may be
 // supplied at runtime.
-func (r requiredAttr) check(node parser.Node, report lint.Reporter) {
+func (r requiredAttr) check(pass *lint.Pass, node parser.Node) {
 	element, isElement := node.(*parser.Element)
 	if !isElement || element.Name != r.element || lint.HasSpread(element) {
 		return
@@ -28,7 +28,7 @@ func (r requiredAttr) check(node parser.Node, report lint.Reporter) {
 		return
 	}
 
-	report(lint.Diagnostic{
+	pass.Report(lint.Diagnostic{
 		Message:  r.message,
 		Severity: r.severity,
 		Range:    element.NameRange,
@@ -50,8 +50,8 @@ func (ImgAlt) Name() string {
 	return "a11y/img-alt"
 }
 
-func (ImgAlt) Check(node parser.Node, report lint.Reporter) {
-	imgAlt.check(node, report)
+func (ImgAlt) Check(pass *lint.Pass, node parser.Node) {
+	imgAlt.check(pass, node)
 }
 
 // AnchorHref requires <a> elements to declare an href. An anchor without href
@@ -69,8 +69,8 @@ func (AnchorHref) Name() string {
 	return "a11y/anchor-href"
 }
 
-func (AnchorHref) Check(node parser.Node, report lint.Reporter) {
-	anchorHref.check(node, report)
+func (AnchorHref) Check(pass *lint.Pass, node parser.Node) {
+	anchorHref.check(pass, node)
 }
 
 // ButtonType requires <button> to set an explicit type. Without it, a button
@@ -88,8 +88,8 @@ func (ButtonType) Name() string {
 	return "a11y/button-type"
 }
 
-func (ButtonType) Check(node parser.Node, report lint.Reporter) {
-	buttonType.check(node, report)
+func (ButtonType) Check(pass *lint.Pass, node parser.Node) {
+	buttonType.check(pass, node)
 }
 
 // HTMLLang requires the <html> element to declare a lang attribute so screen
@@ -107,6 +107,6 @@ func (HTMLLang) Name() string {
 	return "a11y/html-lang"
 }
 
-func (HTMLLang) Check(node parser.Node, report lint.Reporter) {
-	htmlLang.check(node, report)
+func (HTMLLang) Check(pass *lint.Pass, node parser.Node) {
+	htmlLang.check(pass, node)
 }
