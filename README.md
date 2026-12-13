@@ -12,7 +12,7 @@
 <hr />
 
 <p align="center">
-    <a href="https://go.dev/doc/devel/release"><img src="https://img.shields.io/badge/go-v1.25-informational" alt="Go v1.25"></a>
+    <a href="https://go.dev/doc/devel/release"><img src="https://img.shields.io/badge/go-v1.26-informational" alt="Go v1.26"></a>
     &nbsp;
     <a href="https://github.com/a-h/templ"><img src="https://img.shields.io/badge/go--templ-v0.3.1020-informational" alt="Go-Templ v0.3.1020"></a>
     &nbsp;
@@ -60,7 +60,7 @@ thx handles all of that so your handlers stay focused on business logic:
 go get github.com/go-thx/thx
 ```
 
-Requires Go 1.25+ and [templ](https://github.com/a-h/templ).
+Requires Go 1.26+ and [templ](https://github.com/a-h/templ).
 
 ### Minimal example
 
