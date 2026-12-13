@@ -1,0 +1,9 @@
+package fixture
+
+templ Anchors(target string, attrs templ.Attributes) {
+	// want "a11y/anchor-href"
+	<a>Click me</a>
+	<a href="/home">Home</a>
+	<a href={ templ.SafeURL(target) }>Dynamic</a>
+	<a { attrs... }>Spread</a>
+}

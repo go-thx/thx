@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/go-thx/thx/internal/formkeys"
 )
 
 func TestDecodeScalars(t *testing.T) {
@@ -528,5 +530,20 @@ func TestWarmRecursiveType(t *testing.T) {
 	}
 	if got.Next == nil || len(got.Next.Kids) != 1 || got.Next.Kids[0].Name != "deep" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// TestDecodeSharedKeyCases pins the decoder to the cases `thx lint` checks its
+// key matching against, so the two cannot drift apart.
+func TestDecodeSharedKeyCases(t *testing.T) {
+	for _, keyCase := range formkeys.Cases {
+		t.Run(keyCase.Key, func(t *testing.T) {
+			var input formkeys.Input
+			err := formDecoder.decode(&input, map[string][]string{keyCase.Key: {keyCase.Value}})
+
+			if isAccepted := err == nil; isAccepted != keyCase.IsAccepted {
+				t.Errorf("accepted = %v, want %v (err: %v)", isAccepted, keyCase.IsAccepted, err)
+			}
+		})
 	}
 }

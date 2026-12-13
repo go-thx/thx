@@ -1,0 +1,20 @@
+package partials
+
+templ Partial(target string) {
+	<button hx-get="/a" hx-target="#content">Same module, other file</button>
+	<button hx-get="/a" hx-target="#results" hx-indicator="#spinner">Two selectors</button>
+	<button hx-get="/a" hx-target="#wide-panel">Conditional id</button>
+	<button hx-get="/a" hx-target="#local">Same file</button>
+	<div id="local"></div>
+	<button hx-get="/a" hx-target="this">Extended selector</button>
+	<button hx-get="/a" hx-target="closest tr">Extended selector</button>
+	<button hx-get="/a" hx-target="#results .row">Compound selector</button>
+	<button hx-get="/a" hx-target={ target }>Dynamic</button>
+	<button hx-get="/a" hx-swap="innerHTML" data-hx-target:inherited="#content">Prefixed</button>
+	// want "htmx/target-exists"
+	<button hx-get="/a" hx-target="#resutls">Typo</button>
+	// want "htmx/target-exists"
+	<button hx-post="/a" hx-disable="#missing">Missing</button>
+	// want "htmx/target-exists"
+	<form hx-post="/a" hx-include="#filters"></form>
+}

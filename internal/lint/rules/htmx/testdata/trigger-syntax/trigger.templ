@@ -1,0 +1,39 @@
+package fixture
+
+templ Triggers(trigger string) {
+	<div hx-get="/a" hx-trigger="click"></div>
+	<div hx-get="/a" hx-trigger="click once, keyup changed delay:500ms"></div>
+	<div hx-get="/a" hx-trigger="click[ctrlKey && shiftKey] throttle:1s"></div>
+	<div hx-get="/a" hx-trigger="every 2s"></div>
+	<div hx-get="/a" hx-trigger="click delay: 500ms, keyup throttle :1s from : document"></div>
+	<div hx-get="/a" hx-trigger="load, revealed, intersect threshold:0.5 rootMargin:10px"></div>
+	<div hx-get="/a" hx-trigger='click from:"closest form", keyup from:document'></div>
+	<div hx-get="/a" hx-trigger="click from:<closest form/>"></div>
+	<div hx-get="/a" hx-trigger="input[this.value.includes(',')] delay:300ms"></div>
+	<div hx-get="/a" hx-trigger="sse:message"></div>
+	<div hx-get="/a" data-hx-trigger="click once"></div>
+	<div hx-get="/a" hx-trigger={ trigger }></div>
+	<div hx-get="/a" hx-trigger=""></div>
+	// want "htmx/trigger-syntax"
+	<div hx-get="/a" hx-trigger="click from:closest form"></div>
+	// want "htmx/trigger-syntax"
+	<div hx-get="/a" hx-trigger="click onse"></div>
+	// want "htmx/trigger-syntax"
+	<div hx-get="/a" hx-trigger="every"></div>
+	// want "htmx/trigger-syntax"
+	<div hx-get="/a" hx-trigger="every 1s [isActive]"></div>
+	// want "htmx/trigger-syntax"
+	<div hx-get="/a" hx-trigger="click[ctrlKey"></div>
+	// want "htmx/trigger-syntax"
+	<div hx-get="/a" hx-trigger="click delay:soon"></div>
+	// want "htmx/trigger-syntax"
+	<div hx-get="/a" hx-trigger="click from"></div>
+	// want "htmx/trigger-syntax"
+	<div hx-get="/a" hx-trigger="click queue:last"></div>
+	// want "htmx/trigger-syntax"
+	<div hx-get="/a" hx-trigger="intersect threshold:half"></div>
+	// want "htmx/trigger-syntax"
+	<div hx-get="/a" hx-trigger="click once:maybe"></div>
+	// want "htmx/trigger-syntax" "htmx/trigger-syntax"
+	<div hx-get="/a" hx-trigger="click onse, keyup delay:x"></div>
+}

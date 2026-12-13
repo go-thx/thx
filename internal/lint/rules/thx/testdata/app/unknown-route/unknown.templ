@@ -1,0 +1,15 @@
+package fixture
+
+import "fixture.test/gen/routes"
+
+templ Unknown() {
+	// want "thx/unknown-route"
+	<a href="/nope">Nope</a>
+	// want "thx/unknown-route"
+	<div hx-get="/private/users"></div>
+	<a href="/assets/htmx.min.js">Asset</a>
+	<a href="/private/users/42">Known</a>
+	<a href="https://example.com/nope">External</a>
+	<a href={ routes.GetIndex().Path() }>Helper</a>
+	<img src="/nope.png" alt=""/>
+}

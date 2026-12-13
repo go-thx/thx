@@ -49,6 +49,7 @@ type Context interface {
 	// Cookie returns the value of the named cookie, or "" if absent.
 	Cookie(name string) string
 	// SetCookie sets an HttpOnly cookie with the given name, value, and max age.
+	// Secure is set automatically for HTTPS requests; pass secure to force it.
 	SetCookie(name, value string, maxAge time.Duration, secure bool)
 	// DelCookie deletes the named cookie by setting MaxAge to -1.
 	DelCookie(name string) Context
@@ -136,6 +137,7 @@ func (c *contextImpl) FormFile(name string) (multipart.File, *multipart.FileHead
 }
 
 // SetCookie sets an HttpOnly, SameSite=Lax cookie with the given parameters.
+// The Secure attribute is always set for HTTPS requests; secure forces it otherwise.
 func (c *contextImpl) SetCookie(name, value string, maxAge time.Duration, secure bool) {
 	cookie := &http.Cookie{
 		Name:     name,
@@ -143,7 +145,7 @@ func (c *contextImpl) SetCookie(name, value string, maxAge time.Duration, secure
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode, // lax mode allows authenticated GET requests (linking) from external sites
-		Secure:   secure,
+		Secure:   secure || c.isSecureRequest(),
 	}
 
 	if maxAge > 0 {
@@ -156,14 +158,27 @@ func (c *contextImpl) SetCookie(name, value string, maxAge time.Duration, secure
 // DelCookie deletes the named cookie by setting MaxAge to -1.
 func (c *contextImpl) DelCookie(name string) Context {
 	cookie := &http.Cookie{
-		Name:   name,
-		Path:   "/",
-		MaxAge: -1,
+		Name:     name,
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   c.isSecureRequest(),
 	}
 
 	http.SetCookie(c.res, cookie)
 
 	return c
+}
+
+// isSecureRequest reports whether the request reached the server over HTTPS,
+// either directly or through a TLS-terminating proxy.
+func (c *contextImpl) isSecureRequest() bool {
+	if c.req.TLS != nil {
+		return true
+	}
+
+	return strings.EqualFold(c.req.Header.Get("X-Forwarded-Proto"), "https")
 }
 
 // SetStatus writes the HTTP status code header.

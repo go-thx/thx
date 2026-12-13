@@ -1,0 +1,29 @@
+package fixture
+
+import "fixture.test/gen/routes"
+
+templ Links(id string, key string) {
+	<a href={ templ.URL(routes.Private().GetUser(id).Query("tab", "posts").Path()) }>Posts</a>
+	<a href={ routes.Private().GetUser(id).Query("filters.kind", "a").Path() }>Filtered</a>
+	// want "thx/query-unknown-param"
+	<a href={ routes.Private().GetUser(id).Query("tabs", "posts").Path() }>Typo</a>
+	// want "thx/query-unknown-param"
+	<a href={ routes.Public().GetLogin().Query("next", "/").Path() }>Login</a>
+	<a href={ routes.Private().GetUser(id).Query(key, "x").Path() }>Dynamic key</a>
+	<a href={ routes.GetIndex().Query("anything", "x").Path() }>Unknown query type</a>
+	// want "thx/query-unknown-param" "thx/query-unknown-param"
+	<a href={ routes.Private().GetUser(id).Query("a", "1").Query("tab", "x").Query("b", "2").Path() }>Chained</a>
+	// want "thx/query-unknown-param"
+	{ routes.Private().GetUser(id).Query("page", "2").String() }
+	// want "thx/query-unknown-param"
+	@link(routes.Public().GetLogin().Query("next", "/").Path())
+	{{ next := routes.Private().GetUser(id).Query("tab", "x").Path() }}
+	<a href={ templ.URL(next) }>Next</a>
+	// want "thx/query-unknown-param"
+	{{ other := routes.Private().GetUser(id).Query("bogus", "x").Path() }}
+	<a href={ templ.URL(other) }>Other</a>
+}
+
+templ link(href string) {
+	<a href={ templ.URL(href) }>Link</a>
+}

@@ -1,0 +1,23 @@
+package fixture
+
+import "fixture.test/gen/routes"
+
+templ Literals() {
+	// want "thx/literal-route"
+	<a href="/public/login">Login</a>
+	// want "thx/literal-route"
+	<form hx-post="/public/login"></form>
+	// want "thx/literal-route"
+	<a href="/private/users/42?tab=a#top">User</a>
+	// want "thx/literal-route"
+	<a href="/private/">Private</a>
+	// want "thx/literal-route"
+	<a href="/">Home</a>
+	<a href="/public/logout/extra">Not a route</a>
+	<a href="https://example.com/public/login">External</a>
+	<a href="//example.com/public/login">Protocol relative</a>
+	<a href="login">Relative</a>
+	<a href="#section">Fragment</a>
+	<div hx-post="/public/logout"></div>
+	<a href={ routes.Public().GetLogin().Path() }>Helper</a>
+}

@@ -29,22 +29,16 @@ type RouteEntry struct {
 	Method     string
 	Path       string
 	PathParams []PathParam
-	QueryType  *StructInfo
+	// Query lists the keys the query decoder accepts; nil when the query type
+	// is not a struct.
+	Query *KeySchema
+	// Form lists the keys the form decoder accepts. It is only set for
+	// methods that decode a request body, and nil when the input type is not
+	// a struct.
+	Form *KeySchema
 }
 
 // PathParam represents a named path parameter extracted from a route pattern.
 type PathParam struct {
 	Name string
-}
-
-// StructInfo holds metadata about a query parameter struct's fields.
-type StructInfo struct {
-	Fields []StructField
-}
-
-// StructField represents a single field in a query parameter struct.
-type StructField struct {
-	Name      string
-	Type      string
-	SchemaTag string
 }
