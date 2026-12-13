@@ -15,6 +15,9 @@ const (
 	csrfCookieName = "__csrf"
 	csrfFieldName  = "_csrf"
 	csrfHeaderName = "X-CSRF-Token"
+
+	// maxFormMemory matches the limit thx uses when decoding multipart forms.
+	maxFormMemory = 32 << 20
 )
 
 // CSRF protects against cross-site request forgery. It generates a per-session
@@ -31,17 +34,14 @@ func CSRF(key []byte) func(http.Handler) http.Handler {
 			r = r.WithContext(ctx)
 
 			if requiresValidation(r.Method) {
-				submitted := r.Header.Get(csrfHeaderName)
-				if submitted == "" {
-					if err := r.ParseForm(); err == nil {
-						submitted = r.FormValue(csrfFieldName)
-					}
-				}
+				parseBody(r)
 
-				if !hmac.Equal([]byte(submitted), []byte(token)) {
+				if !hmac.Equal([]byte(submittedToken(r)), []byte(token)) {
 					http.Error(w, "CSRF token mismatch", http.StatusForbidden)
 					return
 				}
+
+				removeTokenField(r)
 			}
 
 			next.ServeHTTP(w, r)
@@ -66,6 +66,33 @@ func CSRFFieldName() string {
 // CSRFHeaderName returns the expected header name for the CSRF token.
 func CSRFHeaderName() string {
 	return csrfHeaderName
+}
+
+// parseBody parses URL-encoded and multipart bodies alike. A body that fails
+// to parse carries no token field, so the request is rejected.
+func parseBody(r *http.Request) {
+	_ = r.ParseMultipartForm(maxFormMemory)
+}
+
+// submittedToken reads the token from the header, or else from the body's
+// form field.
+func submittedToken(r *http.Request) string {
+	if token := r.Header.Get(csrfHeaderName); token != "" {
+		return token
+	}
+
+	return r.PostForm.Get(csrfFieldName)
+}
+
+// removeTokenField drops the validated token field, so handlers whose input
+// type does not declare it still decode: thx rejects unknown form keys.
+func removeTokenField(r *http.Request) {
+	r.PostForm.Del(csrfFieldName)
+	r.Form.Del(csrfFieldName)
+
+	if r.MultipartForm != nil {
+		delete(r.MultipartForm.Value, csrfFieldName)
+	}
 }
 
 func getOrCreateSecret(w http.ResponseWriter, r *http.Request) string {
