@@ -4,10 +4,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"unicode/utf8"
+
+	"github.com/go-thx/thx/internal"
 )
 
 const (
-	flashCookieName    = "__thx_flash"
+	flashCookieName    = internal.FlashCookieName
 	flashMaxMessages   = 5
 	flashMaxMessageLen = 200
 	flashMaxCookieLen  = 3072
