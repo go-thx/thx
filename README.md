@@ -289,9 +289,10 @@ assets Assets → /assets (4 files)
 go tool thx lint                                      # ./...
 go tool thx lint ./web/...
 go tool thx lint -format json -disable a11y/button-type ./web/...
+go tool thx lint -deny-elements ui-row,ui-col -classes-from web/static/app.css ./web/...
 ```
 
-Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-prefixed directories, `testdata`, `vendor` and `node_modules`), `dir` lists one directory, and a file path is taken as is. Output is `file:line:col: severity: message (rule)`, or a JSON array with `-format json`. The exit code is `0` for no findings or warnings only, `1` for errors or files that fail to parse, and `2` for usage errors, such as an unknown rule name in `-disable` or an unknown extension in `-ext`.
+Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-prefixed directories, `testdata`, `vendor` and `node_modules`), `dir` lists one directory, and a file path is taken as is. Output is `file:line:col: severity: message (rule)`, or a JSON array with `-format json`. The exit code is `0` for no findings or warnings only, `1` for errors or files that fail to parse, and `2` for usage errors, such as an unknown rule name in `-disable`, an unknown extension in `-ext` or a missing stylesheet in `-classes-from`.
 
 | Rule | Severity | Catches |
 |---|---|---|
@@ -307,12 +308,16 @@ Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-pr
 | `thx/literal-route` | warning | a hard-coded URL that matches a generated route |
 | `thx/unknown-route` | warning | a local URL that matches no route and no asset |
 | `html/duplicate-attr` | error | an attribute declared twice on one element |
+| `html/denied-element` | error | an element the project ruled out with `-deny-elements`; off without the flag |
+| `html/unknown-class` | error | a static `class` token that no stylesheet passed with `-classes-from` defines, with the closest match; off without the flag |
 | `a11y/img-alt` | error | `<img>` without `alt` |
 | `a11y/anchor-href` | warning | `<a>` without `href` |
 | `a11y/button-type` | warning | `<button>` without an explicit `type` |
 | `a11y/html-lang` | warning | `<html>` without `lang` |
 
 The `thx/*` rules apply to templates that import the generated routes package; they find it through `go.mod`, without configuration. `data-hx-*` is treated like `hx-*` everywhere. Loaded htmx extensions are detected from the module's `<script>` tags; if a bundler loads them instead, name them with `-ext sse,ws`.
+
+Two rules enforce project conventions and stay off until configured. `-deny-elements ui-row,ui-col` reports those tags wherever they appear. `-classes-from a.css,b.css` collects every class selector from the given stylesheets (escapes resolved, so `.md\:gap-0` defines `md:gap-0`) and reports `class="…"` tokens outside that set. Point it at the built CSS when a tool like Tailwind generates the classes.
 
 All checks are static: dynamic values, spread attributes and fields rendered by another component are skipped rather than guessed, so a rule stays silent when it cannot be sure. To silence a finding deliberately, put a Go comment naming the rule on the line above the element. It covers the element's opening tag, including attributes on later lines, but not its children:
 

@@ -8,7 +8,8 @@ wrong verb, and form fields the handler's input struct does not know.
 Shipped as a subcommand of the existing CLI:
 
 ```
-thx lint [-format text|json] [-disable rule,...] [<pattern> ...]
+thx lint [-format text|json] [-disable rule,...] [-ext name,...]
+         [-deny-elements name,...] [-classes-from file.css,...] [<pattern> ...]
 ```
 
 Patterns follow go-tool syntax but are resolved by walking directories, not by
@@ -387,6 +388,21 @@ Limits, accepted for v1:
 `html/duplicate-attr`, `a11y/img-alt`, `a11y/anchor-href`, `a11y/button-type`,
 `a11y/html-lang` — same checks as in templ-lint.
 
+### html project conventions (Layer 1, opt-in)
+
+| Rule | Sev | Checks |
+|---|---|---|
+| `html/denied-element` ✅ | error | Element whose tag (case-insensitive) is listed in `-deny-elements`. |
+| `html/unknown-class` ✅ | error | Static `class="…"` token not defined by any stylesheet in `-classes-from`, with the closest match. Expression values, `templ.KV` and spreads are skipped. |
+
+Both are always registered, so `-disable` and `thx-lint:ignore` accept their
+names in every project, but stay silent until their flag is set. Class
+selectors are read with a small scanner rather than a CSS parser: the text
+before `{` is a selector (unless it starts with `@`), the text before `;` or
+`}` is a declaration and skipped. That handles nesting, at-rules and values
+like `1.5rem` without a dependency. Escapes are resolved (`.md\:gap-0` →
+`md:gap-0`, `.\31 0` → `10`).
+
 templ-lint's `html/void-children` was dropped: it could never fire. The templ
 parser never gives a void element children and silently discards void close
 tags (`</br>`, `</img>`, …) anywhere, so `<br>oops</br>` parses as `<br>` plus
@@ -406,10 +422,12 @@ failure, `2` usage or setup error.
 
 ## Configuration
 
-Flags only for v1: `-disable`, `-ext`, `-format`. A config file is
+Flags only for v1: `-disable`, `-ext`, `-format`, `-deny-elements`,
+`-classes-from`. A config file is
 added only once flags stop being enough. `-disable` rejects unknown rule names
 (exit `2`), so a typo never leaves a rule silently enabled; `-ext` rejects unknown
-extension names the same way.
+extension names the same way, and a stylesheet in `-classes-from` that cannot
+be read exits `2` too.
 
 Inline suppression uses a templ Go comment on the line above the element:
 
