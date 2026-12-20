@@ -13,6 +13,11 @@ import (
 type Options struct {
 	// Extensions overrides the detected htmx extensions when not nil.
 	Extensions []string
+	// DeniedElements lists tag names html/denied-element reports.
+	DeniedElements []string
+	// Classes holds the classes html/unknown-class accepts. The zero set
+	// disables the rule.
+	Classes html.ClassSet
 }
 
 // All returns every built-in rule.
@@ -23,6 +28,8 @@ func All(options Options) []lint.Rule {
 		a11y.ButtonType{},
 		a11y.HTMLLang{},
 		html.DuplicateAttr{},
+		html.DeniedElement{Names: options.DeniedElements},
+		html.UnknownClass{Classes: options.Classes},
 		htmx.UnknownAttr{},
 		htmx.RemovedAttr{},
 		htmx.SwapSyntax{},

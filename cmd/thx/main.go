@@ -9,7 +9,8 @@ import (
 const usage = `usage:
   thx generate routes [-o <output-dir>] [<package-pattern>]
   thx describe routes [--json] [<package-pattern>]
-  thx lint [-format text|json] [-disable rule,...] [-ext name,...] [<pattern> ...]`
+  thx lint [-format text|json] [-disable rule,...] [-ext name,...]
+           [-deny-elements name,...] [-classes-from file.css,...] [<pattern> ...]`
 
 const (
 	exitFailure = 1

@@ -1,0 +1,19 @@
+package fixture
+
+templ Layout(isWide bool) {
+	// want "html/denied-element"
+	<ui-row class="row">
+		// want "html/denied-element"
+		<ui-Col></ui-Col>
+		<div class="row"></div>
+	</ui-row>
+	@Card()
+	// thx-lint:ignore html/denied-element
+	<ui-grid></ui-grid>
+	// want "html/denied-element"
+	<style></style>
+}
+
+templ Card() {
+	<section></section>
+}

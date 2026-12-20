@@ -1,0 +1,17 @@
+package fixture
+
+templ Classes(isActive bool, kind string) {
+	<div class="gap-md md:gap-0  stack"></div>
+	// want "html/unknown-class"
+	<div class="gap-mid"></div>
+	// want "html/unknown-class" "html/unknown-class"
+	<div class="stack nope missing"></div>
+	<div class={ kind }></div>
+	<div class={ templ.KV("nope", isActive) }></div>
+	<div { templ.Attributes{"class": "nope"}... }></div>
+	// want "html/unknown-class"
+	<div if isActive { class="stack" } else { class="nope" }></div>
+	// thx-lint:ignore html/unknown-class
+	<div class="nope"></div>
+	<div class=""></div>
+}
