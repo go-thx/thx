@@ -9,6 +9,7 @@ import (
 const usage = `usage:
   thx generate routes [-o <output-dir>] [<package-pattern>]
   thx describe routes [--json] [<package-pattern>]
+  thx check templ
   thx lint [-format text|json] [-disable rule,...] [-ext name,...]
            [-deny-elements name,...] [-classes-from file.css,...] [<pattern> ...]`
 
@@ -56,6 +57,8 @@ func run(command string, args []string) error {
 	case command == "describe" && len(args) > 0 && args[0] == "routes":
 		warnUnsupportedTempl()
 		return runDescribeRoutes(args[1:])
+	case command == "check" && len(args) > 0 && args[0] == "templ":
+		return runCheckTempl(args[1:])
 	case command == "lint":
 		warnUnsupportedTempl()
 		return runLint(args)

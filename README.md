@@ -60,7 +60,13 @@ thx handles all of that so your handlers stay focused on business logic:
 go get github.com/go-thx/thx
 ```
 
-Requires Go 1.26+ and [templ](https://github.com/a-h/templ) v0.3.1020 to v0.3.1118. The `thx` command detects the templ version your module resolves to and prints a warning to stderr when it is outside that range; the command still runs and its exit code does not change.
+Requires Go 1.26+ and [templ](https://github.com/a-h/templ) v0.3.1020 to v0.3.1118. The `thx` command detects the templ version your module resolves to and prints a warning to stderr when it is outside that range; the command still runs and its exit code does not change. To enforce the range, e.g. in CI, use `thx check templ`:
+
+```bash
+go tool thx check templ
+```
+
+It exits with `0` when the version is supported, `1` when it is not, and `2` when no version can be determined.
 
 ### Minimal example
 
