@@ -51,10 +51,13 @@ func main() {
 func run(command string, args []string) error {
 	switch {
 	case command == "generate" && len(args) > 0 && args[0] == "routes":
+		warnUnsupportedTempl()
 		return runGenerateRoutes(args[1:])
 	case command == "describe" && len(args) > 0 && args[0] == "routes":
+		warnUnsupportedTempl()
 		return runDescribeRoutes(args[1:])
 	case command == "lint":
+		warnUnsupportedTempl()
 		return runLint(args)
 	default:
 		exitWithUsage()
