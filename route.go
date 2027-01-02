@@ -153,19 +153,6 @@ func routePath(base, path string) string {
 	return p
 }
 
-// wrapMux returns a handler that delegates to the mux but calls notFound
-// when no pattern matches, instead of the mux's default 404.
-func wrapMux(mux *http.ServeMux, notFound func() func(http.ResponseWriter, *http.Request)) http.Handler {
-	return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
-		_, pattern := mux.Handler(req)
-		if pattern == "" {
-			notFound()(res, req)
-			return
-		}
-		mux.ServeHTTP(res, req)
-	})
-}
-
 // route is the core route implementation for all HTTP methods.
 // Q is the query parameter type, I is the request body input type.
 type route[Q, I any] struct {
@@ -260,7 +247,7 @@ func (r *route[Q, I]) Apply(router *Router) {
 		formDecoder.warm(reflect.TypeFor[I]())
 	}
 
-	router.Mux.HandleFunc(r.method+" "+path, func(res http.ResponseWriter, req *http.Request) {
+	router.handleRoute(r.method+" "+path, http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		if !router.debug {
 			r.serve(router, path, res, req, nil)
 			return
@@ -277,7 +264,7 @@ func (r *route[Q, I]) Apply(router *Router) {
 				"error", err,
 			)
 		}
-	})
+	}))
 }
 
 // serve handles one request: decoding, the handler, and rendering its
@@ -387,67 +374,74 @@ func Chain(mws ...func(http.Handler) http.Handler) func(http.Handler) http.Handl
 
 // WithPath groups routes under a URL path prefix. A sub-mux is created
 // so that the grouped routes share middleware and not-found handling.
-// Trailing slashes are redirected to the canonical path without a slash,
-// with 308 so a POST stays a POST and keeps its body.
+// The group's middleware runs before its routes are matched, so a guard
+// decides before a client learns whether a route exists.
 func WithPath(path string, routes ...Route) Routes {
 	return Routes{wrapper(func(r *Router) {
-		subMux := http.NewServeMux()
-		prefix := urlpath.Join(r.path, path)
-
-		subRouter := &Router{
-			Mux:          subMux,
-			mountPath:    urlpath.Join(r.mountPath, prefix),
-			layouts:      r.layouts,
-			flashOOB:     r.flashOOB,
-			debug:        r.debug,
-			errorHandler: r.errorHandler,
-		}
+		prefix := urlpath.Join("/", r.path, path)
+		group := r.group(prefix)
 
 		for _, route := range routes {
-			route.Apply(subRouter)
+			route.Apply(group)
 		}
 
-		inner := wrapMux(subMux, func() func(http.ResponseWriter, *http.Request) {
-			if subRouter.notFoundHandler != nil {
-				return subRouter.notFoundHandler
-			}
-			return r.notFoundHandler
-		})
+		inner := group.muxHandler()
 
-		// Subtree: strip prefix then route via sub-mux
-		subtreeHandler := http.StripPrefix(prefix, inner)
-
-		// Exact prefix: rewrite to "/" then route via sub-mux
-		var exactHandler http.Handler = http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
-			req2 := req.Clone(req.Context())
-			req2.URL = &url.URL{}
-			*req2.URL = *req.URL
-			req2.URL.Path = "/"
-			inner.ServeHTTP(res, req2)
-		})
-
-		// Middleware wraps outside StripPrefix — sees original request paths
-		if subRouter.middleware != nil {
-			subtreeHandler = subRouter.middleware(subtreeHandler)
-			exactHandler = subRouter.middleware(exactHandler)
+		if prefix == "/" {
+			r.mountAtRoot(group, inner)
+			return
 		}
 
-		// Subtree: redirect trailing slash, then delegate
-		r.Mux.Handle(prefix+"/", http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
-			if strings.HasSuffix(req.URL.Path, "/") {
-				target := strings.TrimSuffix(req.URL.Path, "/")
-				if req.URL.RawQuery != "" {
-					target += "?" + req.URL.RawQuery
-				}
-				http.Redirect(res, req, target, http.StatusPermanentRedirect)
-				return
-			}
-			subtreeHandler.ServeHTTP(res, req)
-		}))
-
-		// Exact prefix
-		r.Mux.Handle(prefix, exactHandler)
+		r.mountAtPrefix(prefix, group, inner)
 	})}
+}
+
+// group returns a router with its own mux for a WithPath group at prefix.
+func (r *Router) group(prefix string) *Router {
+	return &Router{
+		Mux:            http.NewServeMux(),
+		registry:       newMuxRegistry(),
+		mountPath:      urlpath.Join(r.mountPath, prefix),
+		layouts:        r.layouts,
+		flashOOB:       r.flashOOB,
+		debug:          r.debug,
+		errorHandler:   r.errorHandler,
+		parentNotFound: r.resolveNotFound,
+	}
+}
+
+// mountAtPrefix dispatches everything under prefix to the group's mux, with
+// the prefix stripped.
+func (r *Router) mountAtPrefix(prefix string, group *Router, inner http.Handler) {
+	// Middleware wraps outside StripPrefix — sees original request paths
+	subtreeHandler := group.withMiddleware(http.StripPrefix(prefix, inner))
+
+	// Exact prefix: rewrite to "/" then route via sub-mux
+	exactHandler := group.withMiddleware(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		inner.ServeHTTP(res, withPath(req, "/"))
+	}))
+
+	r.handleMount(prefix+"/", subtreeHandler)
+	r.handleMount(prefix, exactHandler)
+}
+
+// mountAtRoot mounts a group without a prefix. A catch-all "/" would hide the
+// routes of the enclosing level, so each path of the group is mounted on its
+// own. The paths are mounted without their method: the group's mux matches
+// it, after the group's middleware ran.
+func (r *Router) mountAtRoot(group *Router, inner http.Handler) {
+	handler := group.withMiddleware(inner)
+
+	isMounted := map[string]bool{}
+	for _, pattern := range group.registry.patterns {
+		path := patternPath(pattern)
+		if isMounted[path] {
+			continue
+		}
+
+		isMounted[path] = true
+		r.handleMount(path, handler)
+	}
 }
 
 // WithLayout wraps all given routes with an additional layout.

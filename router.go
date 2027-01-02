@@ -20,12 +20,16 @@ type Router struct {
 
 	path            string
 	mountPath       string
+	registry        *muxRegistry
 	layouts         []Layout
 	flashOOB        *flashOOBConfig
 	debug           bool
 	middleware      func(http.Handler) http.Handler
 	errorHandler    func(Context, http.ResponseWriter, *http.Request, error)
 	notFoundHandler func(http.ResponseWriter, *http.Request)
+	// parentNotFound resolves the not-found handler of the enclosing level,
+	// for groups without their own.
+	parentNotFound func() func(http.ResponseWriter, *http.Request)
 }
 
 // New creates an http.Handler from the given routes.
@@ -36,6 +40,7 @@ func New(routes ...Route) http.Handler {
 
 	router := &Router{
 		Mux:             mux,
+		registry:        newMuxRegistry(),
 		notFoundHandler: http.NotFound,
 	}
 
@@ -43,15 +48,7 @@ func New(routes ...Route) http.Handler {
 		route.Apply(router)
 	}
 
-	handler := wrapMux(mux, func() func(http.ResponseWriter, *http.Request) {
-		return router.notFoundHandler
-	})
-
-	if router.middleware != nil {
-		handler = router.middleware(handler)
-	}
-
-	return handler
+	return router.withMiddleware(canonicalize(router.muxHandler()))
 }
 
 // scope returns a child router on the same mux that inherits every setting
@@ -70,6 +67,21 @@ func (r *Router) adopt(inner *Router) {
 		r.notFoundHandler = inner.notFoundHandler
 	}
 	r.middleware = inner.middleware
+}
+
+// resolveNotFound returns the not-found handler for requests no route of r
+// matches: its own, else the nearest enclosing level's. It resolves at request
+// time, so HandleNotFound applies wherever it appears in its scope.
+func (r *Router) resolveNotFound() func(http.ResponseWriter, *http.Request) {
+	if r.notFoundHandler != nil {
+		return r.notFoundHandler
+	}
+
+	if r.parentNotFound != nil {
+		return r.parentNotFound()
+	}
+
+	return http.NotFound
 }
 
 // fullPath returns the path of a route as the client requests it, including

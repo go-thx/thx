@@ -44,7 +44,7 @@ func segmentMatches(patternSegment, pathSegment string) bool {
 	return patternSegment == pathSegment
 }
 
-// normalizePath drops a trailing slash: thx redirects /group/ to /group, so
+// normalizePath drops a trailing slash: thx redirects /users/ to /users, so
 // both spellings reach the same route.
 func normalizePath(path string) string {
 	if path == pathSeparator {
