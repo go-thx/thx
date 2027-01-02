@@ -747,7 +747,7 @@ func (c *Controller) postComment(ctx thx.Context, _ struct{}, form commentForm) 
 }
 ```
 
-The primary component renders normally with layouts. OOB swaps are appended for HTMX requests only.
+The primary component renders normally with layouts. OOB swaps are appended for HTMX requests only, each as an htmx 4 `<hx-partial hx-target="…" hx-swap="…">`, which swaps its content into the target, table rows included. `thx.OOB(component)` replaces the element with the id of the component's root element; a root without an id fails the response with `thx.ErrOOBWithoutID` instead of silently swapping nothing. The swaps render before anything is written, so a failing swap answers `500` rather than a half-written page.
 
 ## Testing
 
@@ -892,7 +892,7 @@ Wire it in with `thx.WithMiddleware(RequestID, ...)`.
 
 ### Flash conventions by default
 
-Auto-appended flash OOB swaps are opt-in via `WithFlashOOB`, never on by default. The container selector, the swap strategy, and the markup all come from the application — thx supplies no toast component, no `#flashes` convention, and no client JS. Toast presentation varies wildly between apps (libraries, animations, positioning, stacking), so the framework only handles the plumbing: consume pending flashes, render the app's component, append it as an OOB template.
+Auto-appended flash OOB swaps are opt-in via `WithFlashOOB`, never on by default. The container selector, the swap strategy, and the markup all come from the application — thx supplies no toast component, no `#flashes` convention, and no client JS. Toast presentation varies wildly between apps (libraries, animations, positioning, stacking), so the framework only handles the plumbing: consume pending flashes, render the app's component, append it as an `<hx-partial>`.
 
 Without the opt-in, the building blocks stand alone: `ctx.HTMX().Trigger()` for HTMX requests (~5 lines of client JS), `thx.SwapOOB()` for fully server-rendered toasts, and `thx.Flash()` for redirects.
 

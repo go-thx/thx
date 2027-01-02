@@ -63,7 +63,7 @@ func TestFlashOOBAppendedToHTMXRender(t *testing.T) {
 	})
 
 	body := rec.Body.String()
-	want := `<main>content</main><template hx-swap-oob="afterbegin:#flashes"><li>success:Saved!</li></template>`
+	want := `<main>content</main><hx-partial hx-target="#flashes" hx-swap="afterbegin"><li>success:Saved!</li></hx-partial>`
 	if body != want {
 		t.Fatalf("body = %q, want %q", body, want)
 	}
@@ -96,8 +96,8 @@ func TestFlashOOBAppendedAfterExplicitSwaps(t *testing.T) {
 	})
 
 	body := rec.Body.String()
-	want := `<main/><template hx-swap-oob="innerHTML:#count">3</template>` +
-		`<template hx-swap-oob="afterbegin:#flashes"><li>info:hi</li></template>`
+	want := `<main/><hx-partial hx-target="#count" hx-swap="innerHTML">3</hx-partial>` +
+		`<hx-partial hx-target="#flashes" hx-swap="afterbegin"><li>info:hi</li></hx-partial>`
 	if body != want {
 		t.Fatalf("body = %q, want %q", body, want)
 	}
@@ -113,7 +113,7 @@ func TestFlashOOBSkippedForNonHTMXRequest(t *testing.T) {
 		return Render(ctx, comp("<main/>"))
 	})
 
-	if strings.Contains(rec.Body.String(), "hx-swap-oob") {
+	if strings.Contains(rec.Body.String(), "hx-partial") {
 		t.Fatalf("unexpected OOB swap: %q", rec.Body.String())
 	}
 	if len(got) != 1 {
@@ -130,7 +130,7 @@ func TestFlashOOBSkippedOnHistoryRestore(t *testing.T) {
 		return Render(ctx, comp("<main/>"))
 	})
 
-	if strings.Contains(rec.Body.String(), "hx-swap-oob") {
+	if strings.Contains(rec.Body.String(), "hx-partial") {
 		t.Fatalf("unexpected OOB swap: %q", rec.Body.String())
 	}
 }
@@ -192,7 +192,7 @@ func TestFlashOOBLeavesFlashesToLayoutOnFullPageRequest(t *testing.T) {
 	if len(inLayout) != 1 {
 		t.Fatalf("layout flashes = %v, want 1 message", inLayout)
 	}
-	if strings.Contains(rec.Body.String(), "hx-swap-oob") {
+	if strings.Contains(rec.Body.String(), "hx-partial") {
 		t.Fatalf("unexpected OOB swap: %q", rec.Body.String())
 	}
 }
@@ -257,7 +257,7 @@ func TestFlashOOBAppendedToCachedPartial(t *testing.T) {
 		return cached(ctx)
 	})
 
-	want := `<main/><template hx-swap-oob="afterbegin:#flashes"><li>info:hi</li></template>`
+	want := `<main/><hx-partial hx-target="#flashes" hx-swap="afterbegin"><li>info:hi</li></hx-partial>`
 	if rec.Body.String() != want {
 		t.Fatalf("body = %q, want %q", rec.Body.String(), want)
 	}
@@ -277,7 +277,7 @@ func TestFlashOOBSkippedForClientCacheablePartial(t *testing.T) {
 		return cached(ctx)
 	})
 
-	if strings.Contains(rec.Body.String(), "hx-swap-oob") {
+	if strings.Contains(rec.Body.String(), "hx-partial") {
 		t.Fatalf("flash baked into a cacheable response: %q", rec.Body.String())
 	}
 }
