@@ -11,7 +11,8 @@ const usage = `usage:
   thx describe routes [--json] [<package-pattern>]
   thx check templ
   thx lint [-format text|json] [-disable rule,...] [-ext name,...]
-           [-deny-elements name,...] [-classes-from file.css,...] [<pattern> ...]`
+           [-deny-elements name,...] [-classes-from file.css,...] [<pattern> ...]
+  thx mcp`
 
 const (
 	exitFailure = 1
@@ -62,6 +63,8 @@ func run(command string, args []string) error {
 	case command == "lint":
 		warnUnsupportedTempl()
 		return runLint(args)
+	case command == "mcp":
+		return runMCP(args)
 	default:
 		exitWithUsage()
 		return nil

@@ -338,6 +338,24 @@ All checks are static: dynamic values, spread attributes and fields rendered by 
 <img src={ src }/>
 ```
 
+## Claude Code integration
+
+`thx mcp` is an [MCP](https://modelcontextprotocol.io) server that gives Claude Code, or any other MCP client, access to the thx documentation and your project's routes and templates. With `thx` installed as a tool of your module (see [Generated route helpers](#generated-route-helpers)), register it from the module's root:
+
+```bash
+claude mcp add --scope project thx -- go tool thx mcp
+```
+
+This writes a `.mcp.json` you can commit, so the whole team gets the server. If your module is not at the project root, use `go -C path/to/module tool thx mcp` as the command.
+
+| Tool | Returns |
+|---|---|
+| `docs` | the sections of this documentation that match a `query`, one `section` in full, or a list of all sections |
+| `routes` | the output of `thx describe routes --json` |
+| `lint` | the findings of `thx lint -format json`, with its options as arguments |
+
+The documentation comes from the thx version in your `go.mod`, so it always matches the API you compile against. All tools only read your project.
+
 ## Debugging
 
 `WithDebug` shows how thx handled a request in the browser's network panel. Wire it to your own config flag. thx never turns it on by itself:

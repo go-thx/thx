@@ -21,6 +21,14 @@ type lintOptions struct {
 	patterns []string
 }
 
+// ruleSettings holds the user-supplied configuration of the lint rules.
+type ruleSettings struct {
+	disabledRules  []string
+	extensions     []string
+	deniedElements []string
+	stylesheets    []string
+}
+
 // runLint reports accessibility and HTML-correctness issues in .templ files.
 // Fails when any error-level diagnostic or parse failure is found; warnings
 // alone pass.
@@ -38,14 +46,15 @@ func runLint(args []string) error {
 	}
 
 	engine := lint.New(options.rules...)
-	results, hasParseFailure := lintFiles(engine, files)
+	results, parseFailures := lintFiles(engine, files)
+	printParseFailures(parseFailures)
 	printNotices(engine)
 
 	if err := lint.Print(os.Stdout, options.format, results); err != nil {
 		return fmt.Errorf("print diagnostics: %w", err)
 	}
 
-	if hasParseFailure || lint.CountErrors(results) > 0 {
+	if len(parseFailures) > 0 || lint.CountErrors(results) > 0 {
 		return errFindings
 	}
 
@@ -69,14 +78,14 @@ func parseLintOptions(args []string) (lintOptions, error) {
 		return lintOptions{}, fmt.Errorf("parse -format: %w", err)
 	}
 
-	ruleOptions, err := parseRuleOptions(*extensions, *deniedElements, *stylesheets)
+	selectedRules, err := selectRules(ruleSettings{
+		disabledRules:  splitList(*disabled),
+		extensions:     splitList(*extensions),
+		deniedElements: splitList(*deniedElements),
+		stylesheets:    splitList(*stylesheets),
+	})
 	if err != nil {
-		return lintOptions{}, fmt.Errorf("parse rule options: %w", err)
-	}
-
-	selectedRules, err := lint.SelectRules(rules.All(ruleOptions), splitList(*disabled))
-	if err != nil {
-		return lintOptions{}, fmt.Errorf("parse -disable: %w", err)
+		return lintOptions{}, err
 	}
 
 	patterns := flags.Args()
@@ -87,22 +96,36 @@ func parseLintOptions(args []string) (lintOptions, error) {
 	return lintOptions{format: format, rules: selectedRules, patterns: patterns}, nil
 }
 
+// selectRules configures the lint rules and drops the disabled ones.
+func selectRules(settings ruleSettings) ([]lint.Rule, error) {
+	ruleOptions, err := parseRuleOptions(settings)
+	if err != nil {
+		return nil, fmt.Errorf("parse rule options: %w", err)
+	}
+
+	selectedRules, err := lint.SelectRules(rules.All(ruleOptions), settings.disabledRules)
+	if err != nil {
+		return nil, fmt.Errorf("parse -disable: %w", err)
+	}
+
+	return selectedRules, nil
+}
+
 // parseRuleOptions validates -ext and loads -classes-from. An empty -ext keeps
 // detection; an empty -deny-elements or -classes-from leaves its rule off.
-func parseRuleOptions(extensions, deniedElements, stylesheets string) (rules.Options, error) {
-	enabledExtensions := splitList(extensions)
-	if err := htmx.ValidateExtensions(enabledExtensions); err != nil {
+func parseRuleOptions(settings ruleSettings) (rules.Options, error) {
+	if err := htmx.ValidateExtensions(settings.extensions); err != nil {
 		return rules.Options{}, fmt.Errorf("parse -ext: %w", err)
 	}
 
-	classes, err := loadClasses(splitList(stylesheets))
+	classes, err := loadClasses(settings.stylesheets)
 	if err != nil {
 		return rules.Options{}, fmt.Errorf("parse -classes-from: %w", err)
 	}
 
 	return rules.Options{
-		Extensions:     enabledExtensions,
-		DeniedElements: splitList(strings.ToLower(deniedElements)),
+		Extensions:     settings.extensions,
+		DeniedElements: lowercased(settings.deniedElements),
 		Classes:        classes,
 	}, nil
 }
@@ -115,22 +138,26 @@ func loadClasses(stylesheets []string) (html.ClassSet, error) {
 	return html.LoadClassSet(stylesheets)
 }
 
-// lintFiles lints each file, printing parse failures to stderr as they occur
-// so the remaining files are still checked.
-func lintFiles(engine *lint.Engine, files []string) (results []lint.FileDiagnostics, hasParseFailure bool) {
+// lintFiles lints each file. A file that fails to parse is returned as a
+// failure, and the remaining files are still checked.
+func lintFiles(engine *lint.Engine, files []string) (results []lint.FileDiagnostics, parseFailures []error) {
 	for _, file := range files {
 		result, err := engine.RunFile(file)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			hasParseFailure = true
-
+			parseFailures = append(parseFailures, err)
 			continue
 		}
 
 		results = append(results, result)
 	}
 
-	return results, hasParseFailure
+	return results, parseFailures
+}
+
+func printParseFailures(parseFailures []error) {
+	for _, failure := range parseFailures {
+		fmt.Fprintln(os.Stderr, failure)
+	}
 }
 
 // printNotices reports to stderr why route checks were skipped. Notices do
@@ -150,4 +177,13 @@ func splitList(value string) []string {
 	}
 
 	return items
+}
+
+func lowercased(items []string) []string {
+	var lowered []string
+	for _, item := range items {
+		lowered = append(lowered, strings.ToLower(item))
+	}
+
+	return lowered
 }
