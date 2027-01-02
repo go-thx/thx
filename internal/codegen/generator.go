@@ -105,7 +105,7 @@ func (r Route) Query(key, value string) Route {
 }
 
 // pathJoin never leaves a trailing slash, except for the root: thx redirects
-// /group/ to /group with a 301, which turns a POST into a GET.
+// /group/ to /group, so a trailing slash would cost a round trip.
 func pathJoin(base string, parts ...string) string {
 	joined := strings.TrimRight(base, "/") + "/" + strings.TrimLeft(strings.Join(parts, "/"), "/")
 	if joined == "/" {
