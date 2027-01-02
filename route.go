@@ -387,7 +387,8 @@ func Chain(mws ...func(http.Handler) http.Handler) func(http.Handler) http.Handl
 
 // WithPath groups routes under a URL path prefix. A sub-mux is created
 // so that the grouped routes share middleware and not-found handling.
-// Trailing slashes are redirected to the canonical path without a slash.
+// Trailing slashes are redirected to the canonical path without a slash,
+// with 308 so a POST stays a POST and keeps its body.
 func WithPath(path string, routes ...Route) Routes {
 	return Routes{wrapper(func(r *Router) {
 		subMux := http.NewServeMux()
@@ -438,7 +439,7 @@ func WithPath(path string, routes ...Route) Routes {
 				if req.URL.RawQuery != "" {
 					target += "?" + req.URL.RawQuery
 				}
-				http.Redirect(res, req, target, http.StatusMovedPermanently)
+				http.Redirect(res, req, target, http.StatusPermanentRedirect)
 				return
 			}
 			subtreeHandler.ServeHTTP(res, req)

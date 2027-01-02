@@ -32,6 +32,13 @@ func (r Route) Query(key, value string) Route {
 	return r
 }
 
+// pathJoin never leaves a trailing slash, except for the root: thx redirects
+// /group/ to /group, so a trailing slash would cost a round trip.
 func pathJoin(base string, parts ...string) string {
-	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(strings.Join(parts, "/"), "/")
+	joined := strings.TrimRight(base, "/") + "/" + strings.TrimLeft(strings.Join(parts, "/"), "/")
+	if joined == "/" {
+		return joined
+	}
+
+	return strings.TrimSuffix(joined, "/")
 }
