@@ -41,7 +41,7 @@ type sseRoute[Q any] struct {
 func (r *sseRoute[Q]) Apply(router *Router) {
 	path := routePath(router.path, r.path)
 
-	router.Mux.HandleFunc("GET "+path, func(res http.ResponseWriter, req *http.Request) {
+	router.handleRoute("GET "+path, http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		ctx := internal.NewContext(req, res)
 
 		defer handlePanic(ctx, path, router, res, req)
@@ -73,7 +73,7 @@ func (r *sseRoute[Q]) Apply(router *Router) {
 		}
 
 		r.handler(ctx, queryData, stream)
-	})
+	}))
 }
 
 type eventStream struct {

@@ -262,6 +262,8 @@ go tool thx generate routes -o gen/routes ./web/...
 
 Groups are named after their `WithPath` prefix (`/public` → `Public()`), routes after their handler (`postLogin` → `PostLogin()`), path parameters become arguments, and static assets get a content hash for cache busting. Regenerate whenever routes change, e.g. with `//go:generate go tool thx generate routes`.
 
+Route URLs have no trailing slash, and the generated helpers never add one. A request for `/users/`, `/users//` or `/./users` is redirected with `308` to `/users` when a route serves that method there, so a form posted to the slashed URL keeps its method and body. A path with routes for other methods only answers `405` with an `Allow` header; any other path gets the not-found handler. A `WithPath` group's middleware runs before any of this, so a guard answers before a client can learn that a route exists. `WithPath("/", …)` scopes middleware and a not-found page to routes without adding a prefix; handlers registered directly on its `Router.Mux` are not reachable there.
+
 The generated `gen.go` also records which keys each route's query and form decoders accept, as `//thx:query` and `//thx:form` comments. They cost nothing at runtime; `thx lint` reads them.
 
 ## Describing routes

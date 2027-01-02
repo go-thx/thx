@@ -31,7 +31,7 @@ func (s *staticRoute) Apply(router *Router) {
 		pattern += "/"
 	}
 
-	router.Mux.Handle("GET "+pattern, http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+	router.handleRoute("GET "+pattern, http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		defer handlePanic(internal.NewContext(req, res), pattern, router, res, req)
 
 		versioned := req.URL.Query().Has("v")
