@@ -3,13 +3,11 @@
 package templversion
 
 import (
-	"errors"
 	"fmt"
-	"os/exec"
-	"strings"
 
 	"golang.org/x/mod/semver"
 
+	"github.com/go-thx/thx/internal/golist"
 	"github.com/go-thx/thx/internal/lint/gomod"
 )
 
@@ -35,15 +33,12 @@ func Detect(dir string) (string, error) {
 		return "", nil
 	}
 
-	command := exec.Command("go", "list", "-e", "-m", "-f", versionFormat, templModulePath)
-	command.Dir = dir
-
-	output, err := command.Output()
+	version, err := golist.Module(dir, templModulePath, versionFormat, "-e")
 	if err != nil {
-		return "", fmt.Errorf("resolve version of %s: %w", templModulePath, withStderr(err))
+		return "", fmt.Errorf("resolve version of %s: %w", templModulePath, err)
 	}
 
-	return strings.TrimSpace(string(output)), nil
+	return version, nil
 }
 
 // Warning describes why version is outside the supported range. It is empty
@@ -57,14 +52,4 @@ func Warning(version string) string {
 	default:
 		return ""
 	}
-}
-
-// withStderr adds what the go command printed, which its exit status omits.
-func withStderr(err error) error {
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) {
-		return err
-	}
-
-	return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
 }
