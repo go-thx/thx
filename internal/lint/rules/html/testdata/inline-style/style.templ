@@ -1,0 +1,35 @@
+package fixture
+
+templ Styles(isActive bool, css string) {
+	// want "html/inline-style"
+	<div style="color: red"></div>
+	// want "html/inline-style"
+	<div STYLE="color: red"></div>
+	// want "html/inline-style"
+	<div style={ css }></div>
+	// want "html/inline-style"
+	<div style></div>
+	// want "html/inline-style"
+	<div style?={ isActive }></div>
+	// want "html/inline-style" "html/inline-style"
+	<div if isActive { style="color: red" } else { style={ css } }></div>
+	// want "html/inline-style"
+	<script style="display: block"></script>
+	// want "html/inline-style"
+	<svg style="width: 1em"></svg>
+	@Card() {
+		// want "html/inline-style"
+		<input style="width: 1em"/>
+	}
+	// thx-lint:ignore html/inline-style
+	<div style="color: red"></div>
+	<div class="style" data-style="compact"></div>
+	<div { templ.Attributes{"style": css}... }></div>
+	<style media="screen"></style>
+}
+
+templ Card() {
+	<section>
+		{ children... }
+	</section>
+}

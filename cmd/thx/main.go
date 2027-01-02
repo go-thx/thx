@@ -10,12 +10,14 @@ const usage = `usage:
   thx generate routes [-o <output-dir>] [<package-pattern>]
   thx describe routes [--json] [<package-pattern>]
   thx check templ
-  thx lint [-format text|json] [-disable rule,...] [-ext name,...]
+  thx lint [-format text|json|claude-hook] [-disable rule,...] [-ext name,...]
            [-deny-elements name,...] [-classes-from file.css,...] [<pattern> ...]`
 
 const (
 	exitFailure = 1
 	exitSetup   = 2
+	// exitHookBlock is the exit code Claude Code requires of a blocking hook.
+	exitHookBlock = 2
 )
 
 // errFindings signals a failed run whose details were already printed.
@@ -73,6 +75,10 @@ func run(command string, args []string) error {
 func reportError(err error) int {
 	if errors.Is(err, errFindings) {
 		return exitFailure
+	}
+
+	if errors.Is(err, errBlockingFindings) {
+		return exitHookBlock
 	}
 
 	fmt.Fprintln(os.Stderr, err)

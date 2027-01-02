@@ -11,9 +11,9 @@ import (
 	"github.com/go-thx/thx/internal/lint/routetable"
 )
 
-// Engine runs a set of rules over parsed templ files.
+// Engine runs rules over parsed templ files. It caches what files of the same
+// module share, so one engine should lint a whole run.
 type Engine struct {
-	rules   []Rule
 	modules *gomod.Finder
 	routes  *routetable.Loader
 	// projects caches one project per module root.
@@ -29,12 +29,11 @@ type parsedTemplate struct {
 	err  error
 }
 
-// New creates an engine that applies the given rules.
-func New(rules ...Rule) *Engine {
+// New creates an engine with empty caches.
+func New() *Engine {
 	modules := gomod.NewFinder()
 
 	return &Engine{
-		rules:     rules,
 		modules:   modules,
 		routes:    routetable.NewLoader(modules),
 		projects:  map[string]*Project{},
@@ -42,8 +41,8 @@ func New(rules ...Rule) *Engine {
 	}
 }
 
-// RunFile parses the templ file at path and lints it.
-func (e *Engine) RunFile(path string) (FileDiagnostics, error) {
+// RunFile parses the templ file at path and lints it with the given rules.
+func (e *Engine) RunFile(path string, rules []Rule) (FileDiagnostics, error) {
 	templateFile, err := e.parse(path)
 	if err != nil {
 		return FileDiagnostics{}, err
@@ -56,7 +55,7 @@ func (e *Engine) RunFile(path string) (FileDiagnostics, error) {
 		Project:  e.projectFor(path),
 	}
 
-	return FileDiagnostics{File: path, Diags: e.Run(file)}, nil
+	return FileDiagnostics{File: path, Diags: e.Run(file, rules)}, nil
 }
 
 // Notices returns problems that made the engine skip project-aware checks,
@@ -69,20 +68,20 @@ func (e *Engine) Notices() []error {
 	return append(notices, e.notices...)
 }
 
-// Run walks every node of the file and collects diagnostics from all rules,
+// Run walks every node of the file and collects diagnostics from the rules,
 // sorted by position. Diagnostics silenced by an ignore directive are dropped.
-func (e *Engine) Run(file *File) []Diagnostic {
-	return collectSuppressions(file.Template).filter(e.check(file))
+func (e *Engine) Run(file *File, rules []Rule) []Diagnostic {
+	return collectSuppressions(file.Template).filter(check(file, rules))
 }
 
-func (e *Engine) check(file *File) []Diagnostic {
+func check(file *File, rules []Rule) []Diagnostic {
 	var diagnostics []Diagnostic
 	collect := func(diagnostic Diagnostic) {
 		diagnostics = append(diagnostics, diagnostic)
 	}
 
-	passes := make([]*Pass, len(e.rules))
-	for index, rule := range e.rules {
+	passes := make([]*Pass, len(rules))
+	for index, rule := range rules {
 		passes[index] = &Pass{File: file, rule: rule, report: collect}
 	}
 

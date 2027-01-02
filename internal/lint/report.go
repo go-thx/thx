@@ -18,6 +18,8 @@ type Format string
 const (
 	FormatText Format = "text"
 	FormatJSON Format = "json"
+	// FormatClaudeHook reports to Claude Code when thx lint runs as its hook.
+	FormatClaudeHook Format = "claude-hook"
 )
 
 // ParseFormat validates a user-supplied format name.
@@ -25,10 +27,10 @@ func ParseFormat(name string) (Format, error) {
 	format := Format(name)
 
 	switch format {
-	case FormatText, FormatJSON:
+	case FormatText, FormatJSON, FormatClaudeHook:
 		return format, nil
 	default:
-		return "", fmt.Errorf("unknown format %q (want %s or %s)", name, FormatText, FormatJSON)
+		return "", fmt.Errorf("unknown format %q (want %s, %s or %s)", name, FormatText, FormatJSON, FormatClaudeHook)
 	}
 }
 

@@ -53,7 +53,8 @@ func ValidateExtensions(names []string) error {
 // ExtensionNotLoaded flags extension attributes, like hx-sse:connect, in a
 // module whose templates never load that extension's script. htmx ignores
 // them without it. It is a warning because detection only sees <script>
-// tags: with a bundler, pass the loaded extensions with -ext instead.
+// tags: with a bundler, name the loaded extensions with -ext or in the
+// configuration file instead.
 type ExtensionNotLoaded struct {
 	// Enabled overrides detection when not nil.
 	Enabled []string
@@ -105,10 +106,10 @@ func (r ExtensionNotLoaded) enabledExtensions(project *lint.Project) (map[string
 
 func (r ExtensionNotLoaded) message(written, extension string) string {
 	if r.Enabled != nil {
-		return fmt.Sprintf("%s needs the %s extension, which -ext does not enable", written, extension)
+		return fmt.Sprintf("%s needs the %s extension, which is not among the enabled extensions", written, extension)
 	}
 
-	return fmt.Sprintf("%s needs the %s extension, but no template of this module loads an hx-%s script; load it, or pass -ext if a bundler does",
+	return fmt.Sprintf("%s needs the %s extension, but no template of this module loads an hx-%s script; load it, or enable it with -ext or in the config file if a bundler does",
 		written, extension, extension)
 }
 

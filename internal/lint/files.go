@@ -61,7 +61,7 @@ type fileCollector struct {
 }
 
 func (c *fileCollector) addPattern(pattern string) error {
-	if root, isRecursive := recursiveRoot(pattern); isRecursive {
+	if root, isRecursive := RecursiveRoot(pattern); isRecursive {
 		return c.addTree(root)
 	}
 
@@ -79,7 +79,9 @@ func (c *fileCollector) addPattern(pattern string) error {
 	return nil
 }
 
-func recursiveRoot(pattern string) (root string, isRecursive bool) {
+// RecursiveRoot splits "dir/..." into its directory. It reports false, and
+// returns the pattern unchanged, when the pattern is not recursive.
+func RecursiveRoot(pattern string) (root string, isRecursive bool) {
 	if pattern == recursivePattern {
 		return ".", true
 	}

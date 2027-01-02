@@ -9,7 +9,7 @@ import (
 	"github.com/go-thx/thx/internal/lint/rules/thx"
 )
 
-// Options configures rules from command line flags.
+// Options configures rules from command line flags and the configuration file.
 type Options struct {
 	// Extensions overrides the detected htmx extensions when not nil.
 	Extensions []string
@@ -28,6 +28,7 @@ func All(options Options) []lint.Rule {
 		a11y.ButtonType{},
 		a11y.HTMLLang{},
 		html.DuplicateAttr{},
+		html.InlineStyle{},
 		html.DeniedElement{Names: options.DeniedElements},
 		html.UnknownClass{Classes: options.Classes},
 		htmx.UnknownAttr{},
