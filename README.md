@@ -170,6 +170,8 @@ handler := thx.New(
 
 Unauthenticated requests get a 401, or a redirect if one is configured. HTMX requests are redirected via `HX-Redirect`, so the login page replaces the document instead of being swapped into a fragment.
 
+`RedirectWithCurrentPath("next")` adds the page to return to after login: the requested path, or for an htmx fragment request the page it was loaded into (`HX-Current-URL`). It is always a local, cleaned path, but anyone can link to `/login?next=//evil.com` directly, so check that `next` starts with a single `/` before redirecting to it. A nil entity passed to `thx.SetAuth`, such as a `(*User)(nil)` from a failed session lookup, counts as logged out; an entity of another type than the guard's (`*User` stored, `WithGuard[User]` used) fails with `auth.ErrSubjectType` and a 500.
+
 ### Authorization rules
 
 A `Rule` decides whether an authenticated subject may proceed. It returns `nil` to allow, `auth.Forbidden(reason)` to deny with a 403, and any other error to signal that the decision could not be made at all — which becomes a 500, never a silent denial.

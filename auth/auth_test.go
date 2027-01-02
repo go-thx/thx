@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"testing"
 
@@ -308,5 +309,111 @@ func TestSubjectReturnsAuthenticatedEntity(t *testing.T) {
 
 	if got := Subject[user](ctx); got.ID != 3 {
 		t.Fatalf("subject = %+v, want ID 3", got)
+	}
+}
+
+// authenticateAs installs entity as is, whatever its type, mimicking auth
+// middleware that stores what a session lookup returned.
+func authenticateAs(entity any) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+			next.ServeHTTP(res, req.WithContext(thx.SetAuth(req.Context(), entity)))
+		})
+	}
+}
+
+func TestGuardTreatsTypedNilAsUnauthenticated(t *testing.T) {
+	h := thx.New(thx.WithMiddleware(authenticateAs((*user)(nil)),
+		WithGuard("/private", thx.Routes{thx.Get("/", ok)}, Authenticated[*user]()),
+	))
+
+	if rec := do(h, get("/private")); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+func TestGuardSubjectTypeMismatchFails(t *testing.T) {
+	var handledErr error
+	onError := OnError(func(ctx thx.Context, err error) thx.Result {
+		handledErr = err
+		return thx.Status(http.StatusInternalServerError).Empty()
+	})
+
+	isBanned := Check(func(u user) bool { return u.Role == "banned" }, "banned")
+	h := thx.New(thx.WithMiddleware(authenticateAs(&user{Role: "banned"}),
+		WithGuard("/private", thx.Routes{thx.Get("/", ok)}, Not(isBanned, "banned users only"), onError),
+	))
+
+	if rec := do(h, get("/private")); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+
+	if !errors.Is(handledErr, ErrSubjectType) {
+		t.Fatalf("err = %v, want ErrSubjectType", handledErr)
+	}
+}
+
+func TestRouteRuleSubjectTypeMismatchFails(t *testing.T) {
+	h := thx.New(thx.WithMiddleware(authenticateAs(&user{ID: 1}),
+		thx.Get("/", Get(func(ctx Context[user], _ struct{}) thx.Result {
+			return thx.Raw("ok")
+		})),
+	))
+
+	if rec := do(h, get("/")); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+}
+
+func TestGuardReturnPathIsLocal(t *testing.T) {
+	h := thx.New(WithGuard("/", thx.Routes{thx.Get("/{slug}", ok)}, Authenticated[user](),
+		RedirectUnauthorized("/login"),
+		RedirectWithCurrentPath("next"),
+	))
+
+	tests := []struct {
+		name       string
+		target     string
+		headers    map[string]string
+		wantReturn string
+	}{
+		{name: "plain path", target: "/settings?tab=2", wantReturn: "/settings?tab=2"},
+		{name: "protocol-relative path", target: "//evil.com", wantReturn: "/evil.com"},
+		{name: "dot segments", target: "/a/../settings", wantReturn: "/settings"},
+		{
+			name:       "htmx fragment returns to the current page",
+			target:     "/widgets",
+			headers:    map[string]string{"HX-Request": "true", "HX-Request-Type": "partial", "HX-Current-URL": "https://app.test/dashboard?tab=2"},
+			wantReturn: "/dashboard?tab=2",
+		},
+		{
+			name:       "htmx current URL keeps only the local path",
+			target:     "/widgets",
+			headers:    map[string]string{"HX-Request": "true", "HX-Request-Type": "partial", "HX-Current-URL": "https://app.test//evil.com"},
+			wantReturn: "/evil.com",
+		},
+		{
+			name:       "boosted navigation returns to the requested page",
+			target:     "/settings",
+			headers:    map[string]string{"HX-Request": "true", "HX-Request-Type": "full", "HX-Boosted": "true", "HX-Current-URL": "https://app.test/home"},
+			wantReturn: "/settings",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			req := get(test.target)
+			for name, value := range test.headers {
+				req.Header.Set(name, value)
+			}
+
+			rec := do(h, req)
+
+			location := rec.Header().Get("Location") + rec.Header().Get("HX-Redirect")
+			want := "/login?" + url.Values{"next": {test.wantReturn}}.Encode()
+			if location != want {
+				t.Fatalf("redirect = %q, want %q", location, want)
+			}
+		})
 	}
 }

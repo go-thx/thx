@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"mime/multipart"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -198,9 +199,27 @@ func (c *contextImpl) Redirect(url string) Result {
 	return &EmptyResult{}
 }
 
-// IsAuthorized returns true if an auth entity has been set via SetAuth.
+// IsAuthorized returns true if an auth entity has been set via SetAuth. A nil
+// entity counts as none, including a typed nil such as a (*User)(nil) that a
+// session lookup returned for an unknown token.
 func (c *contextImpl) IsAuthorized() bool {
-	return c.Value(contextKeyAuth{}) != nil
+	return !isNil(AuthEntity(c))
+}
+
+// isNil reports whether value is nil, or a nil pointer, map, slice, channel,
+// function or interface stored in an interface.
+func isNil(value any) bool {
+	if value == nil {
+		return true
+	}
+
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Chan, reflect.Func, reflect.Interface, reflect.UnsafePointer:
+		return reflected.IsNil()
+	default:
+		return false
+	}
 }
 
 // SetValue stores a key-value pair in the context.
@@ -598,6 +617,11 @@ type contextKeyAuth struct{}
 // retrieval via AuthContext[T].Auth().
 func SetAuth[T any](ctx context.Context, auth T) context.Context {
 	return context.WithValue(ctx, contextKeyAuth{}, auth)
+}
+
+// AuthEntity returns the entity stored with SetAuth, whatever its type, or nil.
+func AuthEntity(ctx context.Context) any {
+	return ctx.Value(contextKeyAuth{})
 }
 
 // AuthContext extends Context with access to the authenticated entity of type T.

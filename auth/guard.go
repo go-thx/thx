@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	urlpath "path"
 
 	"github.com/go-thx/thx"
 	"github.com/go-thx/thx/internal"
@@ -33,9 +34,11 @@ func RedirectUnauthorized(to string) GuardOption {
 	}
 }
 
-// RedirectWithCurrentPath appends the original request URI as a query
+// RedirectWithCurrentPath appends the page the user was on as a query
 // parameter on the unauthorized redirect URL, enabling post-login return
-// navigation.
+// navigation. The value is always a local path with its query. Still
+// validate it in the login handler before redirecting to it: anyone can link
+// to /login?next=//evil.com directly.
 func RedirectWithCurrentPath(param string) GuardOption {
 	return func(opts *guardOptions) {
 		opts.redirectQueryParam = param
@@ -135,6 +138,10 @@ func evaluate[T any](ctx thx.Context, rule Rule[T], opts *guardOptions) (thx.Res
 		return opts.denyUnauthorized(ctx), false
 	}
 
+	if err := checkSubjectType[T](ctx); err != nil {
+		return opts.failed(ctx, err), false
+	}
+
 	if rule == nil {
 		return nil, true
 	}
@@ -166,13 +173,43 @@ func (o *guardOptions) denyUnauthorized(ctx thx.Context) thx.Result {
 		return o.failed(ctx, err)
 	}
 
-	if o.redirectQueryParam != "" && ctx.URI() != "/" {
+	if returnTo := returnPath(ctx); o.redirectQueryParam != "" && returnTo != "/" {
 		query := target.Query()
-		query.Set(o.redirectQueryParam, ctx.URI())
+		query.Set(o.redirectQueryParam, returnTo)
 		target.RawQuery = query.Encode()
 	}
 
 	return ctx.Redirect(target.String())
+}
+
+// returnPath is the page a login should return to. For a partial htmx request
+// that is the page the fragment belongs to, from HX-Current-URL, not the
+// fragment endpoint. Only the cleaned path and the query are kept, so the
+// value never names another host, not even for a request like //evil.com.
+func returnPath(ctx thx.Context) string {
+	if currentURL := ctx.HTMX().CurrentURL(); ctx.HTMX().IsPartial() && currentURL != "" {
+		if current, err := url.Parse(currentURL); err == nil {
+			return localPath(current)
+		}
+	}
+
+	requested, err := url.ParseRequestURI(ctx.URI())
+	if err != nil {
+		return "/"
+	}
+
+	return localPath(requested)
+}
+
+// localPath returns the escaped path of target, cleaned of duplicate slashes
+// and dot segments, with its query.
+func localPath(target *url.URL) string {
+	local := urlpath.Clean("/" + target.EscapedPath())
+	if target.RawQuery != "" {
+		local += "?" + target.RawQuery
+	}
+
+	return local
 }
 
 // denyForbidden builds the response for a request rejected by a rule.

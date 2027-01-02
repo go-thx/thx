@@ -2,6 +2,8 @@ package auth
 
 import (
 	"errors"
+	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/go-thx/thx"
@@ -23,6 +25,12 @@ var (
 
 	// ErrUnauthenticated marks a request without an authenticated subject.
 	ErrUnauthenticated = errors.New("auth: unauthenticated")
+
+	// ErrSubjectType marks an entity stored with thx.SetAuth whose type is not
+	// the one a guard or rule expects, such as a *User stored for a
+	// WithGuard[User]. It is a programming error, so it is answered like a
+	// failed rule (OnError, default 500) instead of silently denying.
+	ErrSubjectType = errors.New("auth: subject type mismatch")
 )
 
 // DeniedError is the error returned by a denying Rule. It carries a
@@ -56,6 +64,17 @@ func Reason(err error) string {
 		return denied.Reason
 	}
 	return ""
+}
+
+// checkSubjectType returns an error wrapping ErrSubjectType unless the
+// authenticated entity is a T.
+func checkSubjectType[T any](ctx thx.Context) error {
+	entity := internal.AuthEntity(ctx)
+	if _, isSubject := entity.(T); isSubject {
+		return nil
+	}
+
+	return fmt.Errorf("%w: SetAuth stored %T, expected %s", ErrSubjectType, entity, reflect.TypeFor[T]())
 }
 
 // Subject returns the authenticated entity stored on the context.
