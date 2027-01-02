@@ -6,16 +6,32 @@ import (
 	"unicode"
 )
 
-var pathParamRe = regexp.MustCompile(`\{(\w+)\}`)
+// pathParamRe matches a {name} parameter or a {name...} wildcard.
+var pathParamRe = regexp.MustCompile(`\{(\w+)(\.\.\.)?\}`)
 
-// extractPathParams finds all {param} placeholders in a route path.
+// exactMatchSuffix ends a pattern that matches only the path as written, such
+// as /users/{$}, which matches /users/ but not /users/42.
+const exactMatchSuffix = "{$}"
+
+// extractPathParams finds all {param} and {param...} placeholders in a route
+// path.
 func extractPathParams(path string) []PathParam {
 	matches := pathParamRe.FindAllStringSubmatch(path, -1)
 	params := make([]PathParam, 0, len(matches))
 	for _, m := range matches {
-		params = append(params, PathParam{Name: m[1]})
+		params = append(params, PathParam{Name: m[1], IsWildcard: m[2] != ""})
 	}
 	return params
+}
+
+// parsePathParam reports whether a whole path segment is a parameter.
+func parsePathParam(segment string) (PathParam, bool) {
+	match := pathParamRe.FindStringSubmatch(segment)
+	if match == nil || match[0] != segment {
+		return PathParam{}, false
+	}
+
+	return PathParam{Name: match[1], IsWildcard: match[2] != ""}, true
 }
 
 // groupNameFromPath derives a PascalCase group name from a URL prefix.
@@ -42,6 +58,7 @@ func routeMethodName(method, path string) string {
 	path = strings.TrimPrefix(path, "/")
 	path = strings.TrimSuffix(path, "/")
 
+	path = strings.ReplaceAll(path, exactMatchSuffix, "")
 	path = pathParamRe.ReplaceAllString(path, "")
 	path = strings.TrimSuffix(path, "/")
 

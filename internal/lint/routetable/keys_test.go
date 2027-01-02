@@ -37,7 +37,7 @@ func TestKeysRecursiveTail(t *testing.T) {
 }
 
 func TestDirectiveKeys(t *testing.T) {
-	table := generateTable(t)
+	table := generateTable(t, generatedTree)
 
 	login := table.routes["Public.PostLogin"]
 	if login.Form == nil || !login.Form.Accepts("email") || login.Form.Accepts("emial") {

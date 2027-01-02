@@ -59,7 +59,7 @@ var generatedTree = codegen.RouteTree{
 }
 
 func TestParseGeneratorOutput(t *testing.T) {
-	table := generateTable(t)
+	table := generateTable(t, generatedTree)
 
 	want := map[string]Route{
 		"GetIndex":                 {Method: "GET", Pattern: "/"},
@@ -94,7 +94,7 @@ func TestParseGeneratorOutput(t *testing.T) {
 }
 
 func TestMatch(t *testing.T) {
-	table := generateTable(t)
+	table := generateTable(t, generatedTree)
 
 	tests := []struct {
 		url  string
@@ -124,6 +124,51 @@ func TestMatch(t *testing.T) {
 	}
 }
 
+// rootGroupTree covers the URL shapes whose generated path expressions are
+// not plain concatenations: a group mounted at "/", wildcards and {$}.
+var rootGroupTree = codegen.RouteTree{
+	Routes: []codegen.RouteEntry{
+		{Name: "GetList", Method: "GET", Path: "/list/{$}"},
+	},
+	Groups: []codegen.RouteGroup{
+		{
+			Name:   "Root",
+			Prefix: "/",
+			Routes: []codegen.RouteEntry{
+				{Name: "GetUser", Method: "GET", Path: "/users/{id}", PathParams: []codegen.PathParam{{Name: "id"}}},
+				{Name: "GetFile", Method: "GET", Path: "/files/{path...}", PathParams: []codegen.PathParam{{Name: "path", IsWildcard: true}}},
+			},
+		},
+	},
+}
+
+func TestMatchRootGroupWildcardAndExact(t *testing.T) {
+	table := generateTable(t, rootGroupTree)
+
+	tests := []struct {
+		url  string
+		want []string
+	}{
+		{url: "/users/42", want: []string{"Root.GetUser"}},
+		{url: "/files/a/b.pdf", want: []string{"Root.GetFile"}},
+		{url: "/list/", want: []string{"GetList"}},
+		{url: "//users/42", want: nil},
+	}
+
+	for _, test := range tests {
+		t.Run(test.url, func(t *testing.T) {
+			var got []string
+			for _, route := range table.Match(test.url) {
+				got = append(got, chainKey(route.Chain))
+			}
+
+			if !slices.Equal(got, test.want) {
+				t.Errorf("got %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
 func TestPatternMatchesRestWildcard(t *testing.T) {
 	if !patternMatches("/files/{path...}", "/files/a/b/c") {
 		t.Error("rest wildcard should match nested segments")
@@ -135,7 +180,7 @@ func TestPatternMatchesRestWildcard(t *testing.T) {
 }
 
 func TestResolve(t *testing.T) {
-	routes := &FileRoutes{ImportName: "routes", Table: generateTable(t)}
+	routes := &FileRoutes{ImportName: "routes", Table: generateTable(t, generatedTree)}
 
 	tests := []struct {
 		expression string
@@ -180,11 +225,10 @@ func TestHelper(t *testing.T) {
 // generateTable runs the real generator and parses its output, so a change in
 // the generated shape breaks this test rather than silently disabling the
 // route rules.
-func generateTable(t *testing.T) *Table {
+func generateTable(t *testing.T, tree codegen.RouteTree) *Table {
 	t.Helper()
 
-	tree := generatedTree
-	tree.Groups = slices.Clone(generatedTree.Groups)
+	tree.Groups = slices.Clone(tree.Groups)
 
 	source, err := codegen.Generate(&tree, "routes")
 	if err != nil {
