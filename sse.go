@@ -2,12 +2,22 @@ package thx
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/go-thx/thx/internal"
 )
+
+// ErrInvalidEventName reports an SSE event name with a line break, which
+// would end the event field and let the rest start a field of its own.
+var ErrInvalidEventName = errors.New("thx: SSE event name contains a line break")
+
+// sseLineBreaks normalizes every line terminator the SSE format accepts.
+var sseLineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
 type sseHandler[Q any] func(ctx Context, query Q, stream EventStream)
 
@@ -83,19 +93,40 @@ type eventStream struct {
 
 // Send writes a data-only SSE message and flushes it to the client.
 func (s *eventStream) Send(data string) error {
-	if _, err := fmt.Fprintf(s.res, "data: %s\n\n", data); err != nil {
-		return err
-	}
-	s.flusher.Flush()
-	return nil
+	return s.write("", data)
 }
 
 // SendEvent writes an SSE message with a named event type and flushes it.
+// An event name containing a line break is rejected with ErrInvalidEventName.
 func (s *eventStream) SendEvent(event string, data string) error {
-	if _, err := fmt.Fprintf(s.res, "event: %s\ndata: %s\n\n", event, data); err != nil {
-		return err
+	if strings.ContainsAny(event, "\r\n") {
+		return fmt.Errorf("%w: %q", ErrInvalidEventName, event)
 	}
+
+	return s.write(event, data)
+}
+
+// write sends one event and flushes it. Every line of data gets its own data
+// field: the client joins them back with newlines, so multi-line HTML arrives
+// whole and no line of data can start a field or an event of its own.
+func (s *eventStream) write(event, data string) error {
+	var message strings.Builder
+	if event != "" {
+		message.WriteString("event: " + event + "\n")
+	}
+
+	for line := range strings.SplitSeq(sseLineBreaks.Replace(data), "\n") {
+		message.WriteString("data: " + line + "\n")
+	}
+
+	message.WriteString("\n")
+
+	if _, err := io.WriteString(s.res, message.String()); err != nil {
+		return fmt.Errorf("write SSE event: %w", err)
+	}
+
 	s.flusher.Flush()
+
 	return nil
 }
 

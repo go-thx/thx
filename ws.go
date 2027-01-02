@@ -14,15 +14,15 @@ type wsHandler[Q any] func(ctx Context, query Q, conn *WSConn)
 
 // WS registers a WebSocket route at the given path. The handler receives
 // a WSConn for bidirectional communication. Optional AcceptOptions
-// configure the WebSocket upgrade; by default, origin checking is skipped.
+// configure the WebSocket upgrade. By default only pages of the same host may
+// connect, so another site cannot open a socket with the user's cookies; list
+// other origins in AcceptOptions.OriginPatterns.
 func WS[Q any](path string, handler func(ctx Context, query Q, conn *WSConn), acceptOpts ...*websocket.AcceptOptions) Route {
 	var opts *websocket.AcceptOptions
 	if len(acceptOpts) > 0 {
 		opts = acceptOpts[0]
 	} else {
-		opts = &websocket.AcceptOptions{
-			InsecureSkipVerify: true,
-		}
+		opts = &websocket.AcceptOptions{}
 	}
 	return &wsRoute[Q]{
 		path:          path,
