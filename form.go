@@ -26,6 +26,11 @@ const (
 	// maxIndex bounds slice and array indices, so a key like "items.99999999"
 	// cannot make a client force a huge allocation.
 	maxIndex = 1000
+
+	// maxGrownElements bounds the slice elements one decode may allocate in
+	// total. maxIndex alone does not: keys like "rows.0.999", "rows.1.999", …
+	// each allocate another inner slice of 1000 elements.
+	maxGrownElements = 10 * maxIndex
 )
 
 // DecodeErrorKind classifies why decoding failed. It is itself an error, so a
@@ -171,6 +176,7 @@ func (d *decoder) decode(dst any, src map[string][]string) error {
 		return &DecodeError{Kind: ErrInvalidTarget, Err: fmt.Errorf("expected a pointer to a struct, got pointer to %s", root.Kind())}
 	}
 
+	run := &decodeRun{decoder: d}
 	for key, values := range src {
 		segments := strings.Split(key, keySeparator)
 		if len(segments) > maxKeyDepth {
@@ -181,7 +187,7 @@ func (d *decoder) decode(dst any, src map[string][]string) error {
 			}
 		}
 
-		err := d.walk(root, segments, key, values)
+		err := run.walk(root, segments, key, values)
 		if err != nil {
 			if d.ignoreUnknown && errors.Is(err, ErrUnknownKey) {
 				continue
@@ -193,18 +199,25 @@ func (d *decoder) decode(dst any, src map[string][]string) error {
 	return nil
 }
 
+// decodeRun is the state of one decode call, on top of the shared decoder.
+type decodeRun struct {
+	*decoder
+
+	grownElements int
+}
+
 // walk descends the remaining key segments through target and assigns values to
 // the leaf it reaches. target is always addressable.
-func (d *decoder) walk(target reflect.Value, segments []string, key string, values []string) error {
+func (run *decodeRun) walk(target reflect.Value, segments []string, key string, values []string) error {
 	typ := target.Type()
 
 	if len(segments) == 0 {
-		return d.setField(target, key, values)
+		return run.setField(target, key, values)
 	}
 
 	// Types decoded from a single value are leaves, even when they are structs
 	// or slices underneath, so a key must not descend into them.
-	if d.isLeaf(typ) {
+	if run.isLeaf(typ) {
 		return unknownKey(key)
 	}
 
@@ -213,14 +226,14 @@ func (d *decoder) walk(target reflect.Value, segments []string, key string, valu
 		if target.IsNil() {
 			target.Set(reflect.New(typ.Elem()))
 		}
-		return d.walk(target.Elem(), segments, key, values)
+		return run.walk(target.Elem(), segments, key, values)
 
 	case reflect.Struct:
-		f, ok := d.fieldsFor(typ)[segments[0]]
+		f, ok := run.fieldsFor(typ)[segments[0]]
 		if !ok {
 			return unknownKey(key)
 		}
-		return d.walk(fieldByIndex(target, f.index), segments[1:], key, values)
+		return run.walk(fieldByIndex(target, f.index), segments[1:], key, values)
 
 	case reflect.Slice:
 		if typ.Elem().Kind() == reflect.Uint8 {
@@ -231,9 +244,11 @@ func (d *decoder) walk(target reflect.Value, segments []string, key string, valu
 			return err
 		}
 		if idx >= target.Len() {
-			grow(target, idx+1)
+			if err := run.grow(target, idx+1, key); err != nil {
+				return err
+			}
 		}
-		return d.walk(target.Index(idx), segments[1:], key, values)
+		return run.walk(target.Index(idx), segments[1:], key, values)
 
 	case reflect.Array:
 		idx, err := parseIndex(segments[0], key)
@@ -247,10 +262,10 @@ func (d *decoder) walk(target reflect.Value, segments []string, key string, valu
 				Err:  fmt.Errorf("index %d exceeds array length %d", idx, target.Len()),
 			}
 		}
-		return d.walk(target.Index(idx), segments[1:], key, values)
+		return run.walk(target.Index(idx), segments[1:], key, values)
 
 	case reflect.Map:
-		return d.walkMap(target, segments, key, values)
+		return run.walkMap(target, segments, key, values)
 
 	default:
 		return unknownKey(key)
@@ -259,14 +274,14 @@ func (d *decoder) walk(target reflect.Value, segments []string, key string, valu
 
 // walkMap descends into a map entry. Map values are not addressable, so the
 // entry is decoded into a temporary value and stored back afterwards.
-func (d *decoder) walkMap(target reflect.Value, segments []string, key string, values []string) error {
+func (run *decodeRun) walkMap(target reflect.Value, segments []string, key string, values []string) error {
 	typ := target.Type()
 	if target.IsNil() {
 		target.Set(reflect.MakeMap(typ))
 	}
 
 	mapKey := reflect.New(typ.Key()).Elem()
-	if err := d.setScalar(mapKey, segments[0], key); err != nil {
+	if err := run.setScalar(mapKey, segments[0], key); err != nil {
 		return err
 	}
 
@@ -274,7 +289,7 @@ func (d *decoder) walkMap(target reflect.Value, segments []string, key string, v
 	if existing := target.MapIndex(mapKey); existing.IsValid() {
 		entry.Set(existing)
 	}
-	if err := d.walk(entry, segments[1:], key, values); err != nil {
+	if err := run.walk(entry, segments[1:], key, values); err != nil {
 		return err
 	}
 
@@ -422,11 +437,23 @@ func parseIndex(segment, key string) (int, error) {
 }
 
 // grow resizes a slice to n elements, keeping the ones already decoded. Indexed
-// keys arrive in map order, so a later index can be seen first.
-func grow(target reflect.Value, n int) {
+// keys arrive in map order, so a later index can be seen first. It fails once
+// the decode has allocated maxGrownElements elements.
+func (run *decodeRun) grow(target reflect.Value, n int, key string) error {
+	run.grownElements += n - target.Len()
+	if run.grownElements > maxGrownElements {
+		return &DecodeError{
+			Kind: ErrLimitExceeded,
+			Key:  key,
+			Err:  fmt.Errorf("form allocates more than %d slice elements", maxGrownElements),
+		}
+	}
+
 	grown := reflect.MakeSlice(target.Type(), n, n)
 	reflect.Copy(grown, target)
 	target.Set(grown)
+
+	return nil
 }
 
 // fieldsFor returns the cached field map for a struct type, building it on the

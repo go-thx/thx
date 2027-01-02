@@ -547,3 +547,41 @@ func TestDecodeSharedKeyCases(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodeLimitsNestedSliceAllocation(t *testing.T) {
+	type form struct {
+		Rows [][]string `thx:"rows"`
+	}
+
+	src := map[string][]string{}
+	for row := range maxGrownElements / maxIndex {
+		src["rows."+strconv.Itoa(row)+"."+strconv.Itoa(maxIndex-1)] = []string{"x"}
+	}
+
+	var got form
+	if err := newDecoder().decode(&got, src); !errors.Is(err, ErrLimitExceeded) {
+		t.Fatalf("expected limit exceeded, got %v", err)
+	}
+}
+
+func TestDecodeAllowsFormsWithinAllocationLimit(t *testing.T) {
+	type form struct {
+		Rows [][]string `thx:"rows"`
+	}
+
+	src := map[string][]string{}
+	for row := range 100 {
+		for column := range 50 {
+			src["rows."+strconv.Itoa(row)+"."+strconv.Itoa(column)] = []string{"x"}
+		}
+	}
+
+	var got form
+	if err := newDecoder().decode(&got, src); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	if len(got.Rows) != 100 || len(got.Rows[99]) != 50 {
+		t.Errorf("got %d rows, want 100 with 50 columns", len(got.Rows))
+	}
+}
