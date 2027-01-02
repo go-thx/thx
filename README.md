@@ -437,7 +437,16 @@ Indices may arrive in any order and may be sparse — missing elements stay zero
 
 Two browser realities are handled for you: a checked checkbox submits `on`, which decodes to `true`, and an untouched number, date, or select input submits an empty string, which leaves the field at its zero value instead of failing. For a `*string` the empty string is kept as a value, since blank and absent differ there.
 
-Unknown keys are ignored in query strings but rejected in form bodies, and indices are capped (1000) along with key depth (32) so a client cannot force a large allocation.
+Unknown keys are ignored in query strings but rejected in form bodies, and indices are capped (1000) along with key depth (32) and the slice elements one request may allocate in total (10,000), so a client cannot force a large allocation.
+
+Request bodies are capped at `thx.DefaultBodyLimit` (10 MB) — JSON, URL-encoded and multipart alike, file uploads included. A larger body answers `413`, and a `HandleInternalError` page receives the `*http.MaxBytesError`. Raise or lower the cap for a route or group with `WithBodyLimit`; a limit of `0` removes it:
+
+```go
+thx.New(
+    thx.WithBodyLimit(100<<20, thx.Post("/uploads", postUpload)),
+    thx.WithBodyLimit(64<<10, thx.WithPath("/api", apiRoutes...)),
+)
+```
 
 Decode failures are a `*thx.DecodeError` with a `Kind` — `thx.ErrUnknownKey`, `thx.ErrMalformedValue`, `thx.ErrLimitExceeded`, or `thx.ErrInvalidTarget` — and the offending `Key`. The kind separates a bad request from a bad handler: the first three answer `400`, while `ErrInvalidTarget` (the `I` or `Q` struct itself cannot be decoded into) answers `500`, since no request can fix it. Every failure is logged with its kind and key before the error page renders, and both `errors.Is(err, thx.ErrMalformedValue)` and `errors.As(err, &decErr)` work on it.
 
@@ -578,6 +587,10 @@ Each page button swaps the entire table/list container:
 ```
 
 Use thx's typed query params to decode the page number. The response includes the list and updated pagination controls.
+
+### Static files
+
+`thx.Static("/assets", fsys)` serves the files of an `fs.FS`. Files requested with a `v` query parameter, as the generated asset helpers do, are cached as immutable for a year; all others are revalidated. Directories are only served when they contain an `index.html`, and paths with a segment starting with a dot (`.env`, `.git/config`) answer `404`, except for a top-level `.well-known/` directory.
 
 ### Caching
 

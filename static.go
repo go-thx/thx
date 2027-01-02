@@ -82,9 +82,13 @@ func noDirectoryListing(fsys fs.FS) fs.FS {
 	return noDirFS{fsys}
 }
 
-// Open opens the named file, returning fs.ErrNotExist for directories
-// that lack an index.html file.
+// Open opens the named file, returning fs.ErrNotExist for hidden paths and
+// for directories that lack an index.html file.
 func (n noDirFS) Open(name string) (fs.File, error) {
+	if isHiddenPath(name) {
+		return nil, fs.ErrNotExist
+	}
+
 	f, err := n.FS.Open(name)
 	if err != nil {
 		return nil, err
@@ -107,4 +111,24 @@ func (n noDirFS) Open(name string) (fs.File, error) {
 	}
 
 	return f, nil
+}
+
+// wellKnownDir is the one dot-directory Static serves: it holds files that
+// clients look up by convention, like security.txt and ACME challenges.
+const wellKnownDir = ".well-known"
+
+// isHiddenPath reports whether a segment of name starts with a dot, so files
+// like .env or .git/config that ended up in a static directory stay private.
+func isHiddenPath(name string) bool {
+	for index, segment := range strings.Split(name, "/") {
+		if index == 0 && segment == wellKnownDir {
+			continue
+		}
+
+		if strings.HasPrefix(segment, ".") && segment != "." {
+			return true
+		}
+	}
+
+	return false
 }

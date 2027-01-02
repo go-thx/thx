@@ -68,10 +68,7 @@ func newQueryDecoder() *decoder {
 // undecodable target struct is the handler's (500). target names what was
 // decoded into which type, for the debug output.
 func handleBadRequest(ctx Context, err error, target string, req *http.Request, res http.ResponseWriter, router *Router) {
-	status := http.StatusBadRequest
-	if errors.Is(err, ErrInvalidTarget) {
-		status = http.StatusInternalServerError
-	}
+	status := decodeErrorStatus(err)
 
 	var decErr *DecodeError
 	if errors.As(err, &decErr) {
@@ -98,6 +95,22 @@ func handleBadRequest(ctx Context, err error, target string, req *http.Request, 
 
 	if router.errorHandler != nil {
 		router.errorHandler(ctx, res, req, err)
+	}
+}
+
+// decodeErrorStatus maps a decode failure to its status: a body over the
+// route's limit is 413, an undecodable target struct the handler's fault (500),
+// anything else a malformed request (400).
+func decodeErrorStatus(err error) int {
+	var tooLarge *http.MaxBytesError
+
+	switch {
+	case errors.As(err, &tooLarge):
+		return http.StatusRequestEntityTooLarge
+	case errors.Is(err, ErrInvalidTarget):
+		return http.StatusInternalServerError
+	default:
+		return http.StatusBadRequest
 	}
 }
 
@@ -273,6 +286,7 @@ func (r *route[Q, I]) serve(router *Router, path string, res http.ResponseWriter
 	// One context per request: the decoders, the handler, and both error
 	// paths share it, so values set along the way (flash consumption, auth)
 	// stay visible to the error page.
+	router.limitBody(res, req)
 	ctx := internal.NewContext(req, res)
 	ctx.SetValue(layoutsKey{}, router.layouts)
 	if router.flashOOB != nil {
@@ -405,6 +419,7 @@ func (r *Router) group(prefix string) *Router {
 		layouts:        r.layouts,
 		flashOOB:       r.flashOOB,
 		debug:          r.debug,
+		bodyLimit:      r.bodyLimit,
 		errorHandler:   r.errorHandler,
 		parentNotFound: r.resolveNotFound,
 	}

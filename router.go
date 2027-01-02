@@ -24,6 +24,7 @@ type Router struct {
 	layouts         []Layout
 	flashOOB        *flashOOBConfig
 	debug           bool
+	bodyLimit       int64
 	middleware      func(http.Handler) http.Handler
 	errorHandler    func(Context, http.ResponseWriter, *http.Request, error)
 	notFoundHandler func(http.ResponseWriter, *http.Request)
@@ -41,6 +42,7 @@ func New(routes ...Route) http.Handler {
 	router := &Router{
 		Mux:             mux,
 		registry:        newMuxRegistry(),
+		bodyLimit:       DefaultBodyLimit,
 		notFoundHandler: http.NotFound,
 	}
 
