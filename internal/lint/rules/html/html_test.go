@@ -13,6 +13,10 @@ func TestDuplicateAttr(t *testing.T) {
 	linttest.Run(t, "testdata/duplicate-attr", html.DuplicateAttr{})
 }
 
+func TestInlineStyle(t *testing.T) {
+	linttest.Run(t, "testdata/inline-style", html.InlineStyle{})
+}
+
 func TestDeniedElement(t *testing.T) {
 	linttest.Run(t, "testdata/denied-element", html.DeniedElement{Names: []string{"ui-row", "ui-col", "ui-grid", "style"}})
 }

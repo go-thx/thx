@@ -41,16 +41,16 @@ func Run(t *testing.T, dir string, rules ...lint.Rule) {
 		t.Fatalf("no .templ fixtures in %s", dir)
 	}
 
-	engine := lint.New(rules...)
+	engine := lint.New()
 	for _, file := range files {
-		checkFile(t, engine, file)
+		checkFile(t, engine, file, rules)
 	}
 }
 
 // lineRules maps a 1-based line number to the rule names reported on it.
 type lineRules map[uint32][]string
 
-func checkFile(t *testing.T, engine *lint.Engine, file string) {
+func checkFile(t *testing.T, engine *lint.Engine, file string, rules []lint.Rule) {
 	t.Helper()
 
 	templateFile, err := parser.Parse(file)
@@ -58,7 +58,7 @@ func checkFile(t *testing.T, engine *lint.Engine, file string) {
 		t.Fatalf("parse %s: %v", file, err)
 	}
 
-	result, err := engine.RunFile(file)
+	result, err := engine.RunFile(file, rules)
 	if err != nil {
 		t.Fatalf("lint %s: %v", file, err)
 	}

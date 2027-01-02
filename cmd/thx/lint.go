@@ -7,9 +7,7 @@ import (
 	"strings"
 
 	"github.com/go-thx/thx/internal/lint"
-	"github.com/go-thx/thx/internal/lint/rules"
-	"github.com/go-thx/thx/internal/lint/rules/html"
-	"github.com/go-thx/thx/internal/lint/rules/htmx"
+	"github.com/go-thx/thx/internal/lint/config"
 )
 
 const defaultLintPattern = "./..."
@@ -17,19 +15,37 @@ const defaultLintPattern = "./..."
 // lintOptions holds the parsed command line of thx lint.
 type lintOptions struct {
 	format   lint.Format
-	rules    []lint.Rule
+	settings config.Settings
 	patterns []string
 }
 
 // runLint reports accessibility and HTML-correctness issues in .templ files.
 // Fails when any error-level diagnostic or parse failure is found; warnings
 // alone pass.
-// Usage: thx lint [-format text|json] [-disable rule,...] [-ext name,...]
+// Usage: thx lint [-format text|json|claude-hook] [-disable rule,...] [-ext name,...]
 // [-deny-elements name,...] [-classes-from file.css,...] [<pattern> ...]
+// Each module's config file supplies the options no flag sets.
 func runLint(args []string) error {
 	options, err := parseLintOptions(args)
 	if err != nil {
 		return setupError{err: err}
+	}
+
+	isHook := options.format == lint.FormatClaudeHook
+	if isHook {
+		input, err := readHookInputFromStdin()
+		if err != nil {
+			return err
+		}
+
+		if input.StopHookActive {
+			return nil
+		}
+	}
+
+	resolver, err := config.NewResolver(options.settings)
+	if err != nil {
+		return setupError{err: fmt.Errorf("parse rule options: %w", err)}
 	}
 
 	files, err := lint.CollectFiles(options.patterns)
@@ -37,9 +53,18 @@ func runLint(args []string) error {
 		return setupError{err: fmt.Errorf("collect templ files: %w", err)}
 	}
 
-	engine := lint.New(options.rules...)
-	results, hasParseFailure := lintFiles(engine, files)
+	engine := lint.New()
+
+	results, hasParseFailure, err := lintFiles(engine, resolver, files)
+	if err != nil {
+		return setupError{err: err}
+	}
+
 	printNotices(engine)
+
+	if isHook {
+		return reportToHook(results, hasParseFailure)
+	}
 
 	if err := lint.Print(os.Stdout, options.format, results); err != nil {
 		return fmt.Errorf("print diagnostics: %w", err)
@@ -54,7 +79,7 @@ func runLint(args []string) error {
 
 func parseLintOptions(args []string) (lintOptions, error) {
 	flags := flag.NewFlagSet("lint", flag.ExitOnError)
-	formatName := flags.String("format", string(lint.FormatText), "output format: text or json")
+	formatName := flags.String("format", string(lint.FormatText), "output format: text, json or claude-hook")
 	disabled := flags.String("disable", "", "comma-separated rule names to skip")
 	extensions := flags.String("ext", "", "comma-separated htmx extensions the app loads (default: detected from <script> tags)")
 	deniedElements := flags.String("deny-elements", "", "comma-separated element names html/denied-element reports")
@@ -69,14 +94,11 @@ func parseLintOptions(args []string) (lintOptions, error) {
 		return lintOptions{}, fmt.Errorf("parse -format: %w", err)
 	}
 
-	ruleOptions, err := parseRuleOptions(*extensions, *deniedElements, *stylesheets)
-	if err != nil {
-		return lintOptions{}, fmt.Errorf("parse rule options: %w", err)
-	}
-
-	selectedRules, err := lint.SelectRules(rules.All(ruleOptions), splitList(*disabled))
-	if err != nil {
-		return lintOptions{}, fmt.Errorf("parse -disable: %w", err)
+	settings := config.Settings{
+		Extensions:   splitList(*extensions),
+		DenyElements: splitList(*deniedElements),
+		ClassesFrom:  splitList(*stylesheets),
+		Disable:      splitList(*disabled),
 	}
 
 	patterns := flags.Args()
@@ -84,42 +106,20 @@ func parseLintOptions(args []string) (lintOptions, error) {
 		patterns = []string{defaultLintPattern}
 	}
 
-	return lintOptions{format: format, rules: selectedRules, patterns: patterns}, nil
-}
-
-// parseRuleOptions validates -ext and loads -classes-from. An empty -ext keeps
-// detection; an empty -deny-elements or -classes-from leaves its rule off.
-func parseRuleOptions(extensions, deniedElements, stylesheets string) (rules.Options, error) {
-	enabledExtensions := splitList(extensions)
-	if err := htmx.ValidateExtensions(enabledExtensions); err != nil {
-		return rules.Options{}, fmt.Errorf("parse -ext: %w", err)
-	}
-
-	classes, err := loadClasses(splitList(stylesheets))
-	if err != nil {
-		return rules.Options{}, fmt.Errorf("parse -classes-from: %w", err)
-	}
-
-	return rules.Options{
-		Extensions:     enabledExtensions,
-		DeniedElements: splitList(strings.ToLower(deniedElements)),
-		Classes:        classes,
-	}, nil
-}
-
-func loadClasses(stylesheets []string) (html.ClassSet, error) {
-	if len(stylesheets) == 0 {
-		return html.ClassSet{}, nil
-	}
-
-	return html.LoadClassSet(stylesheets)
+	return lintOptions{format: format, settings: settings, patterns: patterns}, nil
 }
 
 // lintFiles lints each file, printing parse failures to stderr as they occur
-// so the remaining files are still checked.
-func lintFiles(engine *lint.Engine, files []string) (results []lint.FileDiagnostics, hasParseFailure bool) {
+// so the remaining files are still checked. An invalid configuration file fails
+// the whole run.
+func lintFiles(engine *lint.Engine, resolver *config.Resolver, files []string) (results []lint.FileDiagnostics, hasParseFailure bool, err error) {
 	for _, file := range files {
-		result, err := engine.RunFile(file)
+		rules, err := resolver.RulesFor(file)
+		if err != nil {
+			return nil, false, fmt.Errorf("configure rules: %w", err)
+		}
+
+		result, err := engine.RunFile(file, rules)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			hasParseFailure = true
@@ -130,7 +130,7 @@ func lintFiles(engine *lint.Engine, files []string) (results []lint.FileDiagnost
 		results = append(results, result)
 	}
 
-	return results, hasParseFailure
+	return results, hasParseFailure, nil
 }
 
 // printNotices reports to stderr why route checks were skipped. Notices do

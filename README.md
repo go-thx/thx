@@ -304,7 +304,7 @@ go tool thx lint -format json -disable a11y/button-type ./web/...
 go tool thx lint -deny-elements ui-row,ui-col -classes-from web/static/app.css ./web/...
 ```
 
-Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-prefixed directories, `testdata`, `vendor` and `node_modules`), `dir` lists one directory, and a file path is taken as is. Output is `file:line:col: severity: message (rule)`, or a JSON array with `-format json`. The exit code is `0` for no findings or warnings only, `1` for errors or files that fail to parse, and `2` for usage errors, such as an unknown rule name in `-disable`, an unknown extension in `-ext` or a missing stylesheet in `-classes-from`.
+Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-prefixed directories, `testdata`, `vendor` and `node_modules`), `dir` lists one directory, and a file path is taken as is. Output is `file:line:col: severity: message (rule)`, or a JSON array with `-format json`. The exit code is `0` for no findings or warnings only, `1` for errors or files that fail to parse, and `2` for usage errors, such as an unknown rule name in `-disable`, an unknown extension in `-ext`, a missing stylesheet in `-classes-from` or an invalid config file.
 
 | Rule | Severity | Catches |
 |---|---|---|
@@ -320,14 +320,15 @@ Patterns work like the go tool's: `dir/...` recurses (skipping hidden and `_`-pr
 | `thx/literal-route` | warning | a hard-coded URL that matches a generated route |
 | `thx/unknown-route` | warning | a local URL that matches no route and no asset |
 | `html/duplicate-attr` | error | an attribute declared twice on one element |
-| `html/denied-element` | error | an element the project ruled out with `-deny-elements`; off without the flag |
-| `html/unknown-class` | error | a static `class` token that no stylesheet passed with `-classes-from` defines, with the closest match; off without the flag |
+| `html/inline-style` | error | a `style` attribute on any element, static or `{ expression }` |
+| `html/denied-element` | error | an element the project ruled out with `-deny-elements`; off until configured |
+| `html/unknown-class` | error | a static `class` token that no stylesheet passed with `-classes-from` defines, with the closest match; off until configured |
 | `a11y/img-alt` | error | `<img>` without `alt` |
 | `a11y/anchor-href` | warning | `<a>` without `href` |
 | `a11y/button-type` | warning | `<button>` without an explicit `type` |
 | `a11y/html-lang` | warning | `<html>` without `lang` |
 
-The `thx/*` rules apply to templates that import the generated routes package; they find it through `go.mod`, without configuration. `data-hx-*` is treated like `hx-*` everywhere. Loaded htmx extensions are detected from the module's `<script>` tags; if a bundler loads them instead, name them with `-ext sse,ws`.
+The `thx/*` rules apply to templates that import the generated routes package; they find it through `go.mod`, without configuration. `data-hx-*` is treated like `hx-*` everywhere. Loaded htmx extensions are detected from the module's `<script>` tags; if a bundler loads them instead, name them with `-ext sse,ws` or in the config file.
 
 Two rules enforce project conventions and stay off until configured. `-deny-elements ui-row,ui-col` reports those tags wherever they appear. `-classes-from a.css,b.css` collects every class selector from the given stylesheets (escapes resolved, so `.md\:gap-0` defines `md:gap-0`) and reports `class="…"` tokens outside that set. Point it at the built CSS when a tool like Tailwind generates the classes.
 
@@ -337,6 +338,48 @@ All checks are static: dynamic values, spread attributes and fields rendered by 
 // thx-lint:ignore a11y/img-alt
 <img src={ src }/>
 ```
+
+### Configuration file
+
+Put a `.thx-lint.jsonc` next to `go.mod` to share settings between CI, editors and the command line. It is JSON with comments and trailing commas, and every key is optional. The name `.thx-lint.json` works too, with the same syntax; having both is an error.
+
+```jsonc
+{
+  "extensions": ["sse"],                  // -ext
+  "denyElements": ["ui-row", "ui-col"],   // -deny-elements
+  "classesFrom": ["web/static/app.css"],  // -classes-from
+  "disable": ["a11y/button-type"],        // -disable
+  "overrides": [
+    // Mail clients ignore stylesheets.
+    { "files": ["web/mail/..."], "disable": ["html/inline-style"] },
+  ],
+}
+```
+
+Each Go module uses its own file; files of parent modules are not merged in. Paths are relative to the config file. `overrides` disables further rules for some files, with the same patterns as the command line: `dir/...`, `dir` or a single file. A flag replaces the value of its key, while `overrides` always applies. Unknown keys, rules and extensions are errors.
+
+### Claude Code hook
+
+With `-format claude-hook`, `thx lint` works as a [Claude Code hook](https://code.claude.com/docs/en/hooks). Run it when Claude finishes a turn, in `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$(git rev-parse --show-toplevel)\" && go tool thx lint -format claude-hook"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Errors go to stderr with exit code `2`, which sends Claude back to fix them. This happens once per turn: if errors remain after that, the hook lets Claude stop. Warnings alone are not reported. The hook checks the whole project, so fix existing errors before you enable it. The command finds the checkout Claude is working in, including a worktree it entered later; if your `go.mod` is not at the repository root, append its directory to the `cd` path.
 
 ## Debugging
 

@@ -70,8 +70,8 @@ templ Page() {
 		t.Fatalf("parse fixture: %v", err)
 	}
 
-	engine := New(everyElement{name: "first"}, everyElement{name: "second"}, everyAttribute{})
-	diagnostics := engine.Run(&File{Path: "page.templ", Template: templateFile})
+	rules := []Rule{everyElement{name: "first"}, everyElement{name: "second"}, everyAttribute{}}
+	diagnostics := New().Run(&File{Path: "page.templ", Template: templateFile}, rules)
 
 	var got []string
 	for _, diagnostic := range diagnostics {
