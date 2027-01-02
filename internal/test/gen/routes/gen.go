@@ -48,7 +48,7 @@ func (p private) GetIndex() Route {
 
 //thx:query tab
 func (p private) GetUser(id string) Route {
-	return Route{path: p.path + "/users" + "/" + id, method: "GET"}
+	return Route{path: pathJoin(p.path, "/users/", escapeSegment(id)), method: "GET"}
 }
 
 //thx:query

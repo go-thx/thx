@@ -41,4 +41,7 @@ type RouteEntry struct {
 // PathParam represents a named path parameter extracted from a route pattern.
 type PathParam struct {
 	Name string
+	// IsWildcard marks a {name...} parameter, which matches the rest of the
+	// path, slashes included.
+	IsWildcard bool
 }

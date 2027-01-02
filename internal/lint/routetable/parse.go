@@ -24,6 +24,11 @@ const (
 	methodField     = "method"
 	pathJoinFunc    = "pathJoin"
 	assetQueryStart = "?"
+
+	// The generated helpers that escape a {name} parameter and a {name...}
+	// wildcard.
+	escapeSegmentFunc  = "escapeSegment"
+	escapeSegmentsFunc = "escapeSegments"
 )
 
 // generatedPackage indexes the declarations of a generated routes package.
@@ -199,22 +204,37 @@ func (e pathEvaluator) evaluateSelector(selector *ast.SelectorExpr) string {
 	return ""
 }
 
-// evaluateCall mirrors the generated pathJoin helper.
+// evaluateCall mirrors the generated pathJoin and escape helpers.
 func (e pathEvaluator) evaluateCall(call *ast.CallExpr) string {
 	function, isIdent := call.Fun.(*ast.Ident)
-	if !isIdent || function.Name != pathJoinFunc || len(call.Args) == 0 {
+	if !isIdent || len(call.Args) == 0 {
 		return ""
 	}
 
-	base := e.evaluate(call.Args[0])
+	switch function.Name {
+	case pathJoinFunc:
+		return e.evaluatePathJoin(call.Args)
+	case escapeSegmentFunc:
+		return e.evaluate(call.Args[0])
+	case escapeSegmentsFunc:
+		return strings.TrimSuffix(e.evaluate(call.Args[0]), wildcardClosing) + wildcardSuffix
+	default:
+		return ""
+	}
+}
 
-	parts := make([]string, 0, len(call.Args)-1)
-	for _, argument := range call.Args[1:] {
-		parts = append(parts, e.evaluate(argument))
+// evaluatePathJoin concatenates the parts as written. Older generated code
+// passed a single part, which evaluates the same.
+func (e pathEvaluator) evaluatePathJoin(arguments []ast.Expr) string {
+	base := e.evaluate(arguments[0])
+
+	var parts strings.Builder
+	for _, argument := range arguments[1:] {
+		parts.WriteString(e.evaluate(argument))
 	}
 
 	return strings.TrimRight(base, pathSeparator) + pathSeparator +
-		strings.TrimLeft(strings.Join(parts, pathSeparator), pathSeparator)
+		strings.TrimLeft(parts.String(), pathSeparator)
 }
 
 func goFiles(dir string) ([]string, error) {

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
+	urlpath "path"
+	"strconv"
 	"strings"
 )
 
@@ -104,15 +106,33 @@ func (r Route) Query(key, value string) Route {
 	return r
 }
 
-// pathJoin never leaves a trailing slash, except for the root: thx redirects
-// /group/ to /group, so a trailing slash would cost a round trip.
+// pathJoin appends parts, concatenated as written, to a group path. It never
+// leaves a trailing slash, except for the root: thx redirects /group/ to
+// /group, so a trailing slash would cost a round trip.
 func pathJoin(base string, parts ...string) string {
-	joined := strings.TrimRight(base, "/") + "/" + strings.TrimLeft(strings.Join(parts, "/"), "/")
+	joined := strings.TrimRight(base, "/") + "/" + strings.TrimLeft(strings.Join(parts, ""), "/")
 	if joined == "/" {
 		return joined
 	}
 
 	return strings.TrimSuffix(joined, "/")
+}
+
+// escapeSegment escapes a path parameter, so a "/", "?" or "#" in its value
+// stays part of the segment.
+func escapeSegment(value string) string {
+	return url.PathEscape(value)
+}
+
+// escapeSegments escapes each segment of a {name...} wildcard value and keeps
+// the slashes between them.
+func escapeSegments(value string) string {
+	segments := strings.Split(value, "/")
+	for index, segment := range segments {
+		segments[index] = url.PathEscape(segment)
+	}
+
+	return strings.Join(segments, "/")
 }
 `, pkgName)
 
@@ -123,7 +143,7 @@ func pathJoin(base string, parts ...string) string {
 func writeRouteFunc(buf *bytes.Buffer, receiver string, r RouteEntry) {
 	methodName := r.Name
 	params := buildPathParams(r.PathParams)
-	pathExpr := buildPathExpr(receiver, r.Path, r.PathParams)
+	pathExpr := buildPathExpr(receiver, r.Path)
 
 	writeKeyDirectives(buf, QueryDirective, r.Query)
 	writeKeyDirectives(buf, FormDirective, r.Form)
@@ -166,8 +186,7 @@ func writeGroup(buf *bytes.Buffer, parentReceiver string, g RouteGroup) {
 		buf.WriteString("}\n\n")
 	} else {
 		fmt.Fprintf(buf, "func (%s) %s() %s {\n", parentReceiver, constructorName, typeName)
-		recvVar := strings.SplitN(parentReceiver, " ", 2)[0]
-		fmt.Fprintf(buf, "\treturn %s{path: pathJoin(%s.path, %q)}\n", typeName, recvVar, g.Prefix)
+		fmt.Fprintf(buf, "\treturn %s{path: pathJoin(%s.path, %q)}\n", typeName, receiverVariable(parentReceiver), g.Prefix)
 		buf.WriteString("}\n\n")
 	}
 
@@ -197,62 +216,92 @@ func buildPathParams(params []PathParam) string {
 	return strings.Join(parts, ", ")
 }
 
-// buildPathExpr builds the Go expression that constructs the route path
-// at runtime, substituting path parameters with string concatenation.
-func buildPathExpr(receiver, routePath string, params []PathParam) string {
-	if len(params) == 0 {
-		if receiver == "" {
-			return fmt.Sprintf("%q", routePath)
+// buildPathExpr builds the Go expression that returns a route's URL. Path
+// parameters are escaped, so a "/", "?" or "#" in a value cannot change the
+// URL's shape, while a {name...} wildcard keeps its slashes. An exact pattern
+// like /users/{$} keeps its trailing slash: only that spelling matches it.
+func buildPathExpr(receiver, routePath string) string {
+	pattern, isExact := strings.CutSuffix(routePath, exactMatchSuffix)
+	keepsTrailingSlash := isExact && urlpath.Clean(pattern) != "/"
+	arguments, hasParams := pathArguments(pattern)
+
+	if receiver == "" && !hasParams {
+		literal := urlpath.Clean(pattern)
+		if keepsTrailingSlash {
+			literal += "/"
 		}
-		recvVar := strings.SplitN(receiver, " ", 2)[0]
-		return fmt.Sprintf("pathJoin(%s.path, %q)", recvVar, routePath)
+
+		return strconv.Quote(literal)
 	}
 
-	recvVar := ""
-	if receiver != "" {
-		recvVar = strings.SplitN(receiver, " ", 2)[0]
+	expression := fmt.Sprintf("pathJoin(%s, %s)", basePathExpr(receiver), strings.Join(arguments, ", "))
+	if keepsTrailingSlash {
+		expression += ` + "/"`
 	}
 
-	// Build path by replacing {param} with concatenation
-	// e.g. "/users/{id}/posts" → pathJoin(p.path, "/users/", id, "/posts")
-	segments := strings.Split(routePath, "/")
-	var args []string
+	return expression
+}
 
-	if recvVar != "" {
-		args = append(args, recvVar+".path")
-	}
+// pathArguments splits a pattern into the pathJoin arguments that build it:
+// quoted runs of literal segments and escape calls for parameters. It reports
+// whether the pattern has parameters.
+func pathArguments(pattern string) ([]string, bool) {
+	var arguments []string
+	literal := ""
+	hasParams := false
 
-	var literal string
-	for _, seg := range segments {
-		if seg == "" {
+	for _, segment := range strings.Split(pattern, "/") {
+		if segment == "" {
 			continue
 		}
-		if strings.HasPrefix(seg, "{") && strings.HasSuffix(seg, "}") {
-			if literal != "" {
-				args = append(args, fmt.Sprintf("%q", "/"+literal))
-				literal = ""
-			}
-			paramName := seg[1 : len(seg)-1]
-			args = append(args, fmt.Sprintf("%q", "/"))
-			args = append(args, paramName)
-		} else {
-			if literal != "" {
-				literal += "/" + seg
-			} else {
-				literal = seg
-			}
+
+		literal += "/"
+
+		param, isParam := parsePathParam(segment)
+		if !isParam {
+			literal += segment
+			continue
 		}
+
+		hasParams = true
+		arguments = append(arguments, strconv.Quote(literal), escapeExpression(param))
+		literal = ""
+	}
+
+	if literal == "" && len(arguments) == 0 {
+		literal = "/"
 	}
 
 	if literal != "" {
-		args = append(args, fmt.Sprintf("%q", "/"+literal))
+		arguments = append(arguments, strconv.Quote(literal))
 	}
 
-	if len(args) == 1 {
-		return args[0]
+	return arguments, hasParams
+}
+
+// escapeExpression calls the generated helper that escapes a parameter.
+func escapeExpression(param PathParam) string {
+	if param.IsWildcard {
+		return "escapeSegments(" + param.Name + ")"
 	}
 
-	return strings.Join(args, " + ")
+	return "escapeSegment(" + param.Name + ")"
+}
+
+// basePathExpr is the path a route's URL starts from: its group's, or none.
+func basePathExpr(receiver string) string {
+	if receiver == "" {
+		return `""`
+	}
+
+	return receiverVariable(receiver) + ".path"
+}
+
+// receiverVariable returns the variable name of a "name type" receiver.
+func receiverVariable(receiver string) string {
+	name, _, _ := strings.Cut(receiver, " ")
+
+	return name
 }
 
 // writeAssetGroup writes a type and methods for accessing versioned asset URLs.

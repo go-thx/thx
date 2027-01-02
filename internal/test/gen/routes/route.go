@@ -32,13 +32,31 @@ func (r Route) Query(key, value string) Route {
 	return r
 }
 
-// pathJoin never leaves a trailing slash, except for the root: thx redirects
-// /group/ to /group, so a trailing slash would cost a round trip.
+// pathJoin appends parts, concatenated as written, to a group path. It never
+// leaves a trailing slash, except for the root: thx redirects /group/ to
+// /group, so a trailing slash would cost a round trip.
 func pathJoin(base string, parts ...string) string {
-	joined := strings.TrimRight(base, "/") + "/" + strings.TrimLeft(strings.Join(parts, "/"), "/")
+	joined := strings.TrimRight(base, "/") + "/" + strings.TrimLeft(strings.Join(parts, ""), "/")
 	if joined == "/" {
 		return joined
 	}
 
 	return strings.TrimSuffix(joined, "/")
+}
+
+// escapeSegment escapes a path parameter, so a "/", "?" or "#" in its value
+// stays part of the segment.
+func escapeSegment(value string) string {
+	return url.PathEscape(value)
+}
+
+// escapeSegments escapes each segment of a {name...} wildcard value and keeps
+// the slashes between them.
+func escapeSegments(value string) string {
+	segments := strings.Split(value, "/")
+	for index, segment := range segments {
+		segments[index] = url.PathEscape(segment)
+	}
+
+	return strings.Join(segments, "/")
 }
